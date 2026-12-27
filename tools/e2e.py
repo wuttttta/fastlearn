@@ -443,4 +443,22 @@ def main():
     if PKG in crashes: failed.append('crash'); print('FAIL crash\n' + crashes[-6000:])
     print('RESULT', 'failed: ' + ', '.join(failed) if failed else 'all passed'); sys.exit(bool(failed))
 
-release_check() if sys.argv[2:] == ['release'] else main()
+def update_check(old, new):
+    """Installs one APK over another, both signed alike: the saved key has to survive, also a restart."""
+    def version(): return re.search(r'versionName=(\S+)', sh(f'dumpsys package {PKG}'))[1]
+    def key_is_there(when):
+        open_setup(); ui('A key is saved'); service(True); sh('input keyevent 3'); time.sleep(1)
+        adb('logcat', '-c'); tap_bubble(); time.sleep(3); said = logs('Fastlearn')
+        assert 'Add your Claude API key' not in said, said
+        print(f'PASS key still there {when} (version {version()})', flush=True); sh('input keyevent 3')
+    sh('settings put global window_animation_scale 0'); sh('settings put global transition_animation_scale 0')
+    adb('install', old); sh('settings put secure accessibility_enabled 1'); sh('cmd connectivity airplane-mode enable'); time.sleep(2)
+    open_setup(); tap_ui('API key'); time.sleep(1); sh('input text sk-ant-made-up'); time.sleep(1); hide_keyboard()
+    tap_ui('Save key'); ui('Saved, but not checked'); service(True); key_is_there('before the update')
+    adb('install', '-r', new); time.sleep(3); key_is_there('after the update')
+    adb('reboot'); adb('wait-for-device'); until('restart', lambda: sh('getprop sys.boot_completed', check=False).strip() == '1', 180); time.sleep(20)
+    key_is_there('after a restart')
+
+if sys.argv[2:3] == ['update']: update_check(*sys.argv[3:])
+elif sys.argv[2:] == ['release']: release_check()
+else: main()

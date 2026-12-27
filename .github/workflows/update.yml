@@ -1,0 +1,55 @@
+name: Update
+
+# Installs the published release over an older one on an emulator and checks that the saved key survives.
+# Runs by pushing to the update-test branch. The report goes to the ci-results-update branch.
+on:
+  push:
+    branches: [update-test]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: system-images;android-37.2;google_apis;x86_64
+      OLD: 1.0.1
+      NEW: 1.0.2
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start the emulator
+        run: |
+          mkdir -p results
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install emulator platform-tools "$IMAGE" > /dev/null
+          echo no | avdmanager create avd --force -n test -k "$IMAGE" -d pixel_7
+          nohup emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > results/emulator.txt 2>&1 &
+          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          sleep 20
+          adb shell getprop ro.build.version.release
+
+      - name: Update
+        run: |
+          pip install --quiet pillow
+          for v in $OLD $NEW; do curl -fsSL -o "$v.apk" "https://github.com/${{ github.repository }}/releases/download/v$v/fastlearn-$v.apk"; done
+          set -o pipefail
+          python3 tools/e2e.py results update "$OLD.apk" "$NEW.apk" 2>&1 | tee results/e2e.txt || { adb logcat -d | tail -c 900000 > results/FAILED.log; adb shell cat /sdcard/ui.xml > results/FAILED.xml; exit 1; }
+
+      - name: Publish the report
+        if: always()
+        run: |
+          cd results
+          git init -q -b ci-results-update
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -qm "Update results for ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-results-update

@@ -4,7 +4,7 @@ name: Test
 # The report and the screenshots go to the ci-results branch, readable without a login.
 on:
   push:
-    branches-ignore: [main, ci-results]
+    branches-ignore: [main, ci-results, ci-results-update, update-test]
   workflow_dispatch:
 
 permissions:
