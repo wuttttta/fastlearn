@@ -1,4 +1,4 @@
-// Checks the answer renderer. Run: node --test tools/
+// Checks the answer renderer. Run: node --test tools/panel.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

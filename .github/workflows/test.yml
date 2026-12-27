@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p results
           set -o pipefail
-          node --test tools/ 2>&1 | tee results/build.txt
+          node --test tools/panel.test.mjs 2>&1 | tee results/build.txt
           ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease -PapiBase=http://10.0.2.2:8099 2>&1 | tee -a results/build.txt
 
       - name: Start the emulator
