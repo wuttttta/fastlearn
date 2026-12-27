@@ -10,7 +10,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.WindowManager.LayoutParams
+import android.view.WindowManager.LayoutParams as WindowParams
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -32,9 +32,9 @@ class Panel(
 ) : OverlayRoot(context, onClose) {
 
     private val params = overlayParams(
-        LayoutParams.MATCH_PARENT, 0,
-        LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-            LayoutParams.FLAG_ALT_FOCUSABLE_IM or LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        WindowParams.MATCH_PARENT, 0,
+        WindowParams.FLAG_NOT_TOUCH_MODAL or WindowParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowParams.FLAG_ALT_FOCUSABLE_IM or WindowParams.FLAG_HARDWARE_ACCELERATED,
         "Fastlearn answer",
     )
     private val card = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -126,7 +126,7 @@ class Panel(
         setNotice(null)
         setStatus("Looking at it…")
         setContentVisible(true)
-        setFocusable(true)
+        takeKeys(true)
         place()
         addTo(windows, params)
     }
@@ -173,8 +173,8 @@ class Panel(
         return metrics.bounds.height() - bars.top - bars.bottom
     }
 
-    private fun setFocusable(on: Boolean) {
-        val flag = LayoutParams.FLAG_NOT_FOCUSABLE
+    private fun takeKeys(on: Boolean) {
+        val flag = WindowParams.FLAG_NOT_FOCUSABLE
         val flags = if (on) params.flags and flag.inv() else params.flags or flag
         if (flags == params.flags) return
         params.flags = flags
@@ -184,10 +184,10 @@ class Panel(
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_OUTSIDE -> {
-                setFocusable(false)
+                takeKeys(false)
                 return true
             }
-            MotionEvent.ACTION_DOWN -> setFocusable(true)
+            MotionEvent.ACTION_DOWN -> takeKeys(true)
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -290,8 +290,8 @@ class Panel(
     }
 
     private companion object {
-        const val MATCH = LayoutParams.MATCH_PARENT
-        const val WRAP = LayoutParams.WRAP_CONTENT
+        const val MATCH = WindowParams.MATCH_PARENT
+        const val WRAP = WindowParams.WRAP_CONTENT
         const val PORTRAIT_FRACTION = 0.45f
         const val LANDSCAPE_FRACTION = 0.6f
         const val MIN_FRACTION = 0.2f

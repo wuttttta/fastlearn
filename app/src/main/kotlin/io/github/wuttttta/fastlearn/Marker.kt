@@ -12,7 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.WindowManager.LayoutParams
+import android.view.WindowManager.LayoutParams as WindowParams
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -51,8 +51,8 @@ class Marker(
         controls.setPadding(insets.left, 0, insets.right, insets.bottom + context.dpInt(16))
         val params = overlayParams(
             MATCH, MATCH,
-            LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                LayoutParams.FLAG_ALT_FOCUSABLE_IM or LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            WindowParams.FLAG_LAYOUT_IN_SCREEN or WindowParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowParams.FLAG_ALT_FOCUSABLE_IM or WindowParams.FLAG_HARDWARE_ACCELERATED,
             "Fastlearn marking",
         ).coverWholeScreen()
         addTo(windows, params)
@@ -155,8 +155,8 @@ class Marker(
     }
 
     private companion object {
-        const val MATCH = LayoutParams.MATCH_PARENT
-        const val WRAP = LayoutParams.WRAP_CONTENT
+        const val MATCH = WindowParams.MATCH_PARENT
+        const val WRAP = WindowParams.WRAP_CONTENT
         const val DIM = 0x73000000
     }
 }

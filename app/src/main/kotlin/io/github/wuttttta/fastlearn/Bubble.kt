@@ -9,7 +9,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.WindowManager.LayoutParams
+import android.view.WindowManager.LayoutParams as WindowParams
 import android.widget.FrameLayout
 import android.widget.ImageView
 import kotlin.math.hypot
@@ -27,7 +27,7 @@ class Bubble(
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val params = overlayParams(
         size, size,
-        LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        WindowParams.FLAG_NOT_FOCUSABLE or WindowParams.FLAG_LAYOUT_IN_SCREEN or WindowParams.FLAG_LAYOUT_NO_LIMITS,
         "Fastlearn bubble",
     ).coverWholeScreen().apply { gravity = Gravity.TOP or Gravity.LEFT }
 

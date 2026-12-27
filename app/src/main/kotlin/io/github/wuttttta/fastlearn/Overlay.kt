@@ -5,7 +5,7 @@ import android.graphics.PixelFormat
 import android.view.KeyEvent
 import android.view.SurfaceControl
 import android.view.WindowManager
-import android.view.WindowManager.LayoutParams
+import android.view.WindowManager.LayoutParams as WindowParams
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -22,7 +22,7 @@ open class OverlayRoot(context: Context, private val onBack: (() -> Unit)?) : Fr
 
     private val backCallback = OnBackInvokedCallback { onBack?.invoke() }
 
-    protected fun addTo(windows: WindowManager, params: LayoutParams) {
+    protected fun addTo(windows: WindowManager, params: WindowParams) {
         if (onScreen) windows.updateViewLayout(this, params) else windows.addView(this, params)
         onScreen = true
     }
@@ -75,14 +75,14 @@ open class OverlayRoot(context: Context, private val onBack: (() -> Unit)?) : Fr
 
 /** An accessibility overlay needs no "display over other apps" permission. */
 fun overlayParams(width: Int, height: Int, flags: Int, title: String) =
-    LayoutParams(width, height, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT).apply {
+    WindowParams(width, height, WindowParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT).apply {
         this.title = title
     }
 
 /** Makes the window use raw screen coordinates, ignoring system bars and the camera cutout. */
-fun LayoutParams.coverWholeScreen() = apply {
+fun WindowParams.coverWholeScreen() = apply {
     fitInsetsTypes = 0
-    layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    layoutInDisplayCutoutMode = WindowParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
 }
 
 fun Context.dp(value: Float) = value * resources.displayMetrics.density
