@@ -102,7 +102,7 @@ def hide_keyboard():
 
 def target(secure=False):
     sh('input keyevent 3'); adb('logcat', '-c')
-    sh(f'am start -W -f 0x10008000 -n {PKG}/.TargetActivity --ez secure {str(secure).lower()}')
+    sh(f'am start -f 0x10008000 -n {PKG}/.TargetActivity --ez secure {str(secure).lower()}')
     until('target app', lambda: 'created' in logs('FastlearnTarget')); time.sleep(1.5)
 
 def picture(block): return Image.open(io.BytesIO(base64.b64decode(block['source']['data']))).convert('RGB')
@@ -158,7 +158,11 @@ def open_setup():
     # Reading the screen with uiautomator suspends accessibility services, which changes this page.
     # So its checks run with the service off, as on a first install.
     service(False)
-    sh('input keyevent 3'); sh(f'am start -W -n {PKG}/.MainActivity'); time.sleep(2)
+    sh('input keyevent 3'); time.sleep(3)
+    def started():
+        sh(f'am start -n {PKG}/.MainActivity'); time.sleep(3)
+        return 'MainActivity' in (re.search(r'mCurrentFocus=.*', sh('dumpsys window')) or [''])[0]
+    until('set-up screen', started, 60); time.sleep(1)
     w, h = screen(); sh(f'input swipe {w // 2} {int(h * .8)} {w // 2} {int(h * .2)} 300'); time.sleep(1)
 
 def t01_setup():
@@ -282,8 +286,8 @@ def main():
             try:
                 shot(f'FAILED-{name}'); (OUT / f'FAILED-{name}.xml').write_text(sh('cat /sdcard/ui.xml', check=False))
                 (OUT / f'FAILED-{name}.log').write_text(adb('logcat', '-d')[-60000:])
+                back(); service(True)
             except Exception: pass
-            back()
     crashes = adb('logcat', '-d', '-b', 'crash')
     if PKG in crashes: failed.append('crash'); print('FAIL crash\n' + crashes[-6000:])
     print('RESULT', 'failed: ' + ', '.join(failed) if failed else 'all passed'); sys.exit(bool(failed))
