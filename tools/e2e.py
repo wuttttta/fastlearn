@@ -102,6 +102,15 @@ def ui(text):
         m = re.search(r'(?:text|content-desc)="%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(text), xml)
         return m and tuple(map(int, m.groups()))
     return until(f'"{text}" on screen', find, 40)
+def scroll_to(text):
+    """Finds something on the set-up page wherever it is."""
+    w, h = screen()
+    for _ in range(3): sh(f'input swipe {w // 2} {int(h * .3)} {w // 2} {int(h * .9)} 200')
+    for _ in range(8):
+        time.sleep(1); sh('uiautomator dump /sdcard/ui.xml', check=False)
+        if f'text="{text}' in sh('cat /sdcard/ui.xml', check=False): return ui(text)
+        sh(f'input swipe {w // 2} {int(h * .7)} {w // 2} {int(h * .4)} 800')
+    raise AssertionError(f'"{text}" is nowhere on the page')
 def tap_ui(text):
     l, t, r, b = ui(text); tap((l + r) / 2, (t + b) / 2)
 
@@ -190,6 +199,9 @@ def t01_setup():
         tap_ui('Save key'); ui(wanted)
         if key.endswith('wrong'):
             tap_ui('API key'); sh('input keyevent 123'); sh('input keyevent ' + ' '.join(['67'] * 20)); hide_keyboard()
+    # With a key saved, the empty box is out of the way until it is asked for.
+    scroll_to('Change key'); assert 'content-desc="API key"' not in sh('cat /sdcard/ui.xml'), 'the key box still shows'
+    tap_ui('Change key'); ui('API key'); tap_ui('Keep the old key'); ui('Change key')
     service(True)
     assert 'sk-ant' not in sh(f'run-as {PKG} cat shared_prefs/fastlearn.xml'), 'key stored in the clear'
     # Other processes may log this test's own typing; the app itself must not.
@@ -296,6 +308,22 @@ def t13_lock_screen():
         sh('input keyevent 223'); gone('bubble'); time.sleep(pause)
         sh('input keyevent 224'); time.sleep(pause); sh('wm dismiss-keyguard'); window('bubble')
 
+def t28_shrinking_the_text():
+    listening('long'); dp = int(re.search(r'(\d+)\s*$', sh('wm density').strip())[1]) / 160
+    height = lambda: (lambda b: (b[3] - b[1]) / dp)(window('answer'))
+    say('tell me everything'); window('answer'); full = height(); assert full > 150, full
+    l, t, r, b = window('answer'); tap(r - 72 * dp, t + 26 * dp)
+    until('strip', lambda: height() < 70); bubble_is('speaking'); shot('voice-3-strip')
+    focus = re.search(r'mCurrentFocus=.*', sh('dumpsys window'))[0]; assert 'TargetActivity' in focus, focus
+    # The next answer stays small, and still closes by itself.
+    n = len(received); mode['now'] = 'voice'; say('wait what is that word'); heard_by_claude('wait what is that word', n)
+    until('second answer', lambda: 'speak: That is all' in logs('Fastlearn')); assert height() < 70, height()
+    until('strip closes by itself', lambda: 'Fastlearn answer' not in windows(), 40)
+    # Tapping the strip brings the text back, for the next answers as well.
+    say('and what is this'); l, t, r, b = window('answer'); assert (b - t) / dp < 70
+    tap((l + r) / 3, t + 26 * dp); until('text is back', lambda: height() > 150); time.sleep(1); shot('voice-4-text-back')
+    say('and what about that one'); time.sleep(4); assert height() > 150; stop_listening()
+
 def t98_unreadable_key():
     """A key the Keystore can't open is reported as that, and is neither deleted nor replaced."""
     path = 'shared_prefs/fastlearn.xml'; service(False)
@@ -310,9 +338,7 @@ def t98_unreadable_key():
     adb('logcat', '-c'); tap_bubble(); bubble_is('listening'); stop_listening()
 
 def t99_missing_key():
-    open_setup()
-    # The Speed list has made the page longer, so scroll back up to the key.
-    w, h = screen(); sh(f'input swipe {w // 2} {int(h * .3)} {w // 2} {int(h * .7)} 1000'); time.sleep(1); tap_ui('Remove key'); ui('The key was removed'); service(True)
+    open_setup(); scroll_to('Remove key'); tap_ui('Remove key'); ui('The key was removed'); service(True)
     target(); tap_bubble(); problem('Add your Claude API key'); time.sleep(1); shot('no-key'); back(); gone('answer')
 
 
@@ -444,6 +470,7 @@ def main():
     first_bubble()
     failed = []
     for name, test in sorted((k, v) for k, v in globals().items() if re.match(r't\d+_', k)):
+        if name != 't01_setup' and bool(re.match(r't2\d_|t98_', name)) != (sys.argv[2:] == ['voice']): continue
         try: test(); print(f'PASS {name}', flush=True)
         except Exception as e:
             failed.append(name); print(f'FAIL {name}: {e}', flush=True); traceback.print_exc()

@@ -95,7 +95,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         windows = overlayContext.getSystemService(WindowManager::class.java)
         store = Store(this)
         bubble = Bubble(overlayContext, windows, store, ::onBubbleTap, ::onBubbleHold)
-        panel = Panel(overlayContext, windows, ::closePanel, onMoved = { bubble.keepOut = it })
+        panel = Panel(overlayContext, windows, store, ::closePanel, onMoved = { bubble.keepOut = it })
         ready = true
         locked = keyguardLocked()
         registerReceiver(

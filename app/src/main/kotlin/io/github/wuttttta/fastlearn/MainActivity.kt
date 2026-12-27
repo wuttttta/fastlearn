@@ -172,16 +172,25 @@ class MainActivity : ComponentActivity() {
         var typed by remember { mutableStateOf("") }
         var message by remember { mutableStateOf<String?>(null) }
         var checking by remember { mutableStateOf(false) }
+        var changing by remember { mutableStateOf(false) }
 
         Text(
             if (hasKey) {
-                "A key is saved on this phone, encrypted. To replace it, paste a new one."
+                "A key is saved on this phone, encrypted. You don't need to enter it again, not even after an update."
             } else if (keyTrouble != null) {
                 "A key is saved, but Android can't open it right now ($keyTrouble). Try restarting the phone. If that doesn't help, paste the key again."
             } else {
                 "Create a key at platform.claude.com under API keys and paste it here. It is stored encrypted on this phone and sent only to the Claude API."
             },
         )
+        if (hasKey && !changing) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton({ changing = true; message = null }) { Text("Change key") }
+                TextButton({ store.key.clear(); hasKey = false; message = "The key was removed." }) { Text("Remove key") }
+            }
+            message?.let { Text(it) }
+            return@Section
+        }
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it; message = null },
@@ -212,6 +221,7 @@ class MainActivity : ComponentActivity() {
                                 store.key.save(key)
                                 hasKey = true
                                 typed = ""
+                                changing = false
                                 message = if (problem == null) "The key works and is saved." else "Saved, but not checked: ${problem.text}"
                             }
                         }
@@ -219,7 +229,7 @@ class MainActivity : ComponentActivity() {
                 },
             ) { Text("Save key") }
             if (hasKey) {
-                TextButton({ store.key.clear(); hasKey = false; message = "The key was removed." }) { Text("Remove key") }
+                TextButton({ changing = false; typed = ""; message = null }) { Text("Keep the old key") }
             }
         }
         message?.let { Text(it) }

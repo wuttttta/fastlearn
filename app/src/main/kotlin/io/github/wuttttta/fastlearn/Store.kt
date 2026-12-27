@@ -115,6 +115,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean(BUBBLE_ON, true)
         set(on) = prefs.edit().putBoolean(BUBBLE_ON, on).apply()
 
+    /** Answers that are read aloud open as a thin strip, as the user last left them. */
+    var answersMinimized: Boolean
+        get() = prefs.getBoolean("answers_minimized", false)
+        set(small) = prefs.edit().putBoolean("answers_minimized", small).apply()
+
     /** The bubble rests on one side, at a height given as a fraction, so it survives rotation. */
     var bubbleOnRight: Boolean
         get() = prefs.getBoolean("bubble_right", true)

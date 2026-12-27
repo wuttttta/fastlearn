@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams as WindowParams
@@ -20,15 +21,17 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * The answer, at the top or bottom of the screen. Drag its header to resize, swipe it towards the
- * edge to close. The app underneath keeps working: touching it hands it the keyboard and Back.
+ * edge to close, or shrink it to its header. The app underneath keeps working: touching it hands it the keyboard and Back.
  */
 @SuppressLint("ViewConstructor")
 class Panel(
     context: Context,
     private val windows: WindowManager,
+    private val store: Store,
     private val onClose: () -> Unit,
     /** Tells which screen rows the panel covers now, or null when it is closed. */
     private val onMoved: (IntRange?) -> Unit,
@@ -44,6 +47,7 @@ class Panel(
     private val header = Header(context)
     private val grip = View(context)
     private val status = TextView(context)
+    private val shrink = TextView(context)
     private val close = TextView(context)
     private val notice = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val noticeText = TextView(context)
@@ -57,9 +61,12 @@ class Panel(
     /** Small and without taking the keyboard and Back, for answers that are read aloud. */
     private var calm = false
 
-    /** The user has touched the panel since it was opened. */
-    var touched = false
-        private set
+    /** Only the header shows. */
+    private var minimized = false
+    private var touched = false
+
+    /** The user is doing something with the text, so it should not close by itself. */
+    val inUse get() = touched && !minimized
 
     /** Share of the screen height, once the user has resized it. */
     private var fraction: Float? = null
@@ -85,9 +92,15 @@ class Panel(
             contentDescription = "Close"
             setOnClickListener { onClose() }
         }
+        shrink.apply {
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setOnClickListener { minimize(!minimized) }
+        }
         header.apply {
             addView(grip, FrameLayout.LayoutParams(context.dpInt(36), context.dpInt(4), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = context.dpInt(8) })
-            addView(status, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = side; marginEnd = context.dpInt(56); topMargin = context.dpInt(4) })
+            addView(status, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = side; marginEnd = context.dpInt(104); topMargin = context.dpInt(4) })
+            addView(shrink, FrameLayout.LayoutParams(context.dpInt(48), context.dpInt(48), Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = context.dpInt(48) })
             addView(close, FrameLayout.LayoutParams(context.dpInt(48), context.dpInt(48), Gravity.CENTER_VERTICAL or Gravity.END))
         }
         noticeText.textSize = 16f
@@ -139,6 +152,7 @@ class Panel(
         onTop = atTop
         this.calm = calm
         touched = false
+        minimized = calm && store.answersMinimized
         pending.clear()
         prepare()
         js("panel.clear()")
@@ -169,7 +183,19 @@ class Panel(
         }
     }
 
+    /** The choice is remembered for answers that are read aloud; the others are useless without their text. */
+    private fun minimize(on: Boolean) {
+        minimized = on
+        if (calm) store.answersMinimized = on
+        refresh()
+        if (on) takeKeys(false)
+    }
+
     fun setNotice(text: String?, button: String? = null, onClick: () -> Unit = {}) {
+        if (text != null && minimized) { // a message has to be seen, but doesn't change the choice
+            minimized = false
+            refresh()
+        }
         notice.visibility = if (text == null) GONE else VISIBLE
         noticeText.text = text
         noticeButton.visibility = if (button == null) GONE else VISIBLE
@@ -195,7 +221,9 @@ class Panel(
             bounds.width() > bounds.height() -> LANDSCAPE_FRACTION
             else -> PORTRAIT_FRACTION
         }
-        params.height = (available() * (fraction ?: usual)).toInt()
+        params.height = if (minimized) context.dpInt(STRIP) else (available() * (fraction ?: usual)).toInt()
+        shrink.text = if (minimized != onTop) "▴" else "▾"
+        shrink.contentDescription = if (minimized) "Show the text" else "Hide the text"
     }
 
     private fun reportPlace() {
@@ -244,6 +272,7 @@ class Panel(
         val text = if (dark) 0xFFECE7E1.toInt() else 0xFF24211E.toInt()
         val soft = if (dark) 0xFFA79F96.toInt() else 0xFF6B645D.toInt()
         status.setTextColor(soft)
+        shrink.setTextColor(soft)
         close.setTextColor(soft)
         noticeText.setTextColor(text)
         grip.background = GradientDrawable().apply {
@@ -290,6 +319,7 @@ class Panel(
         private var velocity: VelocityTracker? = null
         private var downY = 0f
         private var startHeight = 0
+        private var moved = 0f
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -300,10 +330,11 @@ class Panel(
                     velocity = VelocityTracker.obtain()
                     downY = event.rawY
                     startHeight = params.height
+                    moved = 0f
                 }
                 // The last stretch of a quick swipe can arrive only with the finger lifting.
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    val moved = event.rawY - downY
+                    moved = event.rawY - downY
                     val height = startHeight + if (onTop) moved else -moved
                     params.height = height.toInt().coerceIn(context.dpInt(52), available())
                     windows.updateViewLayout(this@Panel, params)
@@ -321,11 +352,15 @@ class Panel(
             velocity = null
             val towardsEdge = if (onTop) -speed else speed
             val size = params.height.toFloat() / available()
-            if (towardsEdge > context.dp(900f) || size < CLOSE_FRACTION) {
-                this@Panel.post { onClose() } // not from inside this window's own touch event
-            } else {
-                fraction = size.coerceIn(MIN_FRACTION, 1f)
-                refresh()
+            when {
+                abs(moved) < ViewConfiguration.get(context).scaledTouchSlop -> if (minimized) minimize(false) else refresh()
+                towardsEdge > context.dp(900f) || !minimized && size < CLOSE_FRACTION ->
+                    this@Panel.post { onClose() } // not from inside this window's own touch event
+                minimized && params.height <= startHeight -> refresh()
+                else -> {
+                    fraction = size.coerceIn(MIN_FRACTION, 1f)
+                    minimize(false)
+                }
             }
         }
     }
@@ -335,6 +370,7 @@ class Panel(
         const val WRAP = WindowParams.WRAP_CONTENT
         const val PORTRAIT_FRACTION = 0.45f
         const val LANDSCAPE_FRACTION = 0.6f
+        const val STRIP = 54
         const val CALM_FRACTION = 0.3f
         const val MIN_FRACTION = 0.2f
         const val CLOSE_FRACTION = 0.13f

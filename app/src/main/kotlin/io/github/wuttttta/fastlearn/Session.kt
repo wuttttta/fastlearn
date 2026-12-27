@@ -59,7 +59,11 @@ class Session(
     /** The question being answered, until its last word has arrived. */
     private var answer: Answer? = null
 
-    private val closeAnswer = Runnable { if (!panel.touched) host.hideAnswer() }
+    private val closeAnswer = object : Runnable {
+        override fun run() {
+            if (panel.inUse) main.postDelayed(this, ANSWER_KEPT_MS) else host.hideAnswer()
+        }
+    }
     private val idle = Runnable { host.endSession(null) }
 
     fun listen() {
