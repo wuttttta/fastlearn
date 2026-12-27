@@ -68,7 +68,7 @@ Tap **Add the Quick Settings tile** in Fastlearn. The tile shows and hides the b
 2. **Read, in any app.** When something is unclear, ask: *"What does this second paragraph mean?"*
 3. **Claude answers aloud**, and a small panel shows the text. It closes by itself 20 seconds after the
    answer; touch it to keep it open.
-   Tap **▾** to shrink it to a thin strip while Claude goes on talking. Later answers stay small too,
+   Tap the arrow at its top right to shrink it to a thin strip while Claude goes on talking. Later answers stay small too,
    until you tap the strip.
 4. **Ask on** whenever you like. Claude remembers what you talked about in this session and always sees
    the screen as it is now.
@@ -145,7 +145,6 @@ bundled copies of [markdown-it](https://github.com/markdown-it/markdown-it) and
 - `test.yml` runs on every branch except `main`: unit tests, then `tools/e2e.py` drives the app on
   Android 17 emulators against a fake Claude API, in two halves at the same time. Reports and screenshots
   land on the `ci-results-touch` and `ci-results-voice` branches.
-- `update.yml` runs on the `update-test` branch: installs one published release over another and checks
-  that the key survives.
+  They also install the new build over the latest published release and check that the key survives.
 - `release.yml` runs on `main`: builds, signs and publishes the APK. The signing key comes from the
   repo secrets `SIGNING_KEYSTORE_BASE64` and `SIGNING_PASSWORD`.

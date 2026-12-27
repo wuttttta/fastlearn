@@ -2,6 +2,7 @@ package io.github.wuttttta.fastlearn
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -18,6 +19,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
@@ -47,7 +49,7 @@ class Panel(
     private val header = Header(context)
     private val grip = View(context)
     private val status = TextView(context)
-    private val shrink = TextView(context)
+    private val shrink = ImageView(context)
     private val close = TextView(context)
     private val notice = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val noticeText = TextView(context)
@@ -93,8 +95,8 @@ class Panel(
             setOnClickListener { onClose() }
         }
         shrink.apply {
-            textSize = 20f
-            gravity = Gravity.CENTER
+            setImageResource(R.drawable.ic_shrink)
+            scaleType = ImageView.ScaleType.CENTER
             setOnClickListener { minimize(!minimized) }
         }
         header.apply {
@@ -222,7 +224,7 @@ class Panel(
             else -> PORTRAIT_FRACTION
         }
         params.height = if (minimized) context.dpInt(STRIP) else (available() * (fraction ?: usual)).toInt()
-        shrink.text = if (minimized != onTop) "▴" else "▾"
+        shrink.rotation = if (minimized != onTop) 180f else 0f
         shrink.contentDescription = if (minimized) "Show the text" else "Hide the text"
     }
 
@@ -272,7 +274,7 @@ class Panel(
         val text = if (dark) 0xFFECE7E1.toInt() else 0xFF24211E.toInt()
         val soft = if (dark) 0xFFA79F96.toInt() else 0xFF6B645D.toInt()
         status.setTextColor(soft)
-        shrink.setTextColor(soft)
+        shrink.imageTintList = ColorStateList.valueOf(soft)
         close.setTextColor(soft)
         noticeText.setTextColor(text)
         grip.background = GradientDrawable().apply {

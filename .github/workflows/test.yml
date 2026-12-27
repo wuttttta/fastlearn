@@ -5,7 +5,7 @@ name: Test
 # ci-results-touch and ci-results-voice branches, readable without a login.
 on:
   push:
-    branches-ignore: [main, 'ci-results**', update-test]
+    branches-ignore: [main, 'ci-results**']
   workflow_dispatch:
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
           mkdir -p results
           set -o pipefail
           node --test tools/panel.test.mjs 2>&1 | tee results/build.txt
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease -PapiBase=http://10.0.2.2:8099 2>&1 | tee -a results/build.txt
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease -PapiBase=http://10.0.2.2:8099 -PappVersionCode=999999 -PappVersionName=test 2>&1 | tee -a results/build.txt
 
       - name: Start the emulator
         run: |
@@ -63,17 +63,26 @@ jobs:
           python3 tools/e2e.py results ${{ matrix.part }} 2>&1 | tee results/e2e.txt
 
       - name: Release build
-        if: matrix.part == 'touch'
-        # Signed with a throwaway key here; the real key is used only on main.
+        # Signed with a throwaway key here; the real key is used only on main. One half checks the build on
+        # its own, the other installs it over the latest published release, signed again with the same key.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           keytool -genkeypair -keystore test.p12 -storepass android -alias test -keyalg RSA -dname CN=test
-          "$TOOLS/apksigner" sign --ks test.p12 --ks-pass pass:android --out release-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          sign() { "$TOOLS/apksigner" sign --ks test.p12 --ks-pass pass:android --out "$2" "$1"; }
+          sign app/build/outputs/apk/release/app-release-unsigned.apk new.apk
           adb uninstall io.github.wuttttta.fastlearn
           adb logcat -b all -c || true
-          adb install release-test.apk
-          python3 tools/e2e.py results release 2>&1 | tee -a results/e2e.txt
+          if [ "${{ matrix.part }}" = touch ]; then
+            adb install new.apk
+            python3 tools/e2e.py results release 2>&1 | tee -a results/e2e.txt
+          else
+            gh release download --pattern '*.apk' --output published.apk
+            sign published.apk old.apk
+            python3 tools/e2e.py results update old.apk new.apk 2>&1 | tee -a results/e2e.txt
+          fi
 
       - name: Publish the report
         if: always()

@@ -335,7 +335,8 @@ def t98_unreadable_key():
     good = rewrite(flip); service(True); target(); tap_bubble(); problem("can't open it right now"); window('answer'); time.sleep(1); shot('unreadable-key')
     back(); gone('answer'); assert 'name="api_key"' in sh(f'run-as {PKG} cat {path}'), 'the saved key was deleted'
     service(False); rewrite(lambda _: good); service(True)
-    adb('logcat', '-c'); tap_bubble(); bubble_is('listening'); stop_listening()
+    # The window exists before its first frame is drawn, and only then can it be tapped.
+    bubble_is('off'); adb('logcat', '-c'); tap_bubble(); bubble_is('listening'); stop_listening()
 
 def t99_missing_key():
     open_setup(); scroll_to('Remove key'); tap_ui('Remove key'); ui('The key was removed'); service(True)
@@ -487,7 +488,7 @@ def update_check(old, new):
     """Installs one APK over another, both signed alike: the saved key has to survive, also a restart."""
     def version(): return re.search(r'versionName=(\S+)', sh(f'dumpsys package {PKG}'))[1]
     def key_is_there(when):
-        open_setup(); ui('A key is saved'); service(True); sh('input keyevent 3'); time.sleep(1)
+        open_setup(); scroll_to('A key is saved'); service(True); sh('input keyevent 3'); time.sleep(1); bubble_is('off')
         adb('logcat', '-c'); tap_bubble(); time.sleep(3); said = logs('Fastlearn')
         assert 'Add your Claude API key' not in said, said
         print(f'PASS key still there {when} (version {version()})', flush=True); sh('input keyevent 3')
