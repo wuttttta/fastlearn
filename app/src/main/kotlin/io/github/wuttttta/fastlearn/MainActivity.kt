@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private val claude = Claude()
     private var hasKey by mutableStateOf(false)
+    private var keyTrouble by mutableStateOf<String?>(null)
     private var hasMic by mutableStateOf(false)
     private var micRefused by mutableStateOf(false)
     private var bubbleOn by mutableStateOf(true)
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hasKey = store.key.load() != null
+        keyTrouble = store.key.trouble
         hasMic = mayListen()
         bubbleOn = store.bubbleOn
         timings = store.timings()
@@ -174,6 +176,8 @@ class MainActivity : ComponentActivity() {
         Text(
             if (hasKey) {
                 "A key is saved on this phone, encrypted. To replace it, paste a new one."
+            } else if (keyTrouble != null) {
+                "A key is saved, but Android can't open it right now ($keyTrouble). Try restarting the phone. If that doesn't help, paste the key again."
             } else {
                 "Create a key at platform.claude.com under API keys and paste it here. It is stored encrypted on this phone and sent only to the Claude API."
             },

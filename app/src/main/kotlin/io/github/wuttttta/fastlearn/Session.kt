@@ -147,7 +147,7 @@ class Session(
 
     private fun ask(question: String, picture: ByteArray?, spokeUntil: Long) {
         cut()
-        val key = store.key.load() ?: return host.endSession(NO_KEY)
+        val key = store.key.load() ?: return host.endSession(noKey(store))
         val now = Answer(question)
         answer = now
         showState()
@@ -250,6 +250,12 @@ class Session(
         private const val TAG = "Fastlearn"
         private const val ANSWER_KEPT_MS = 20_000L
         private const val IDLE_MS = 30 * 60 * 1000L
-        val NO_KEY = Problem("Add your Claude API key first. You only do this once.", needsKey = true)
+
+        fun noKey(store: Store) = Problem(
+            store.key.trouble?.let {
+                "Your API key is saved, but Android can't open it right now ($it). Try again, or restart the phone. If that doesn't help, enter the key again."
+            } ?: "Add your Claude API key first. You only do this once.",
+            needsKey = true,
+        )
     }
 }

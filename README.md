@@ -108,6 +108,7 @@ without a question.
 | This phone can't turn speech into text by itself | Only marking a part of the screen works on this phone. |
 | The phone's speech recognition keeps failing | Tap the bubble to try again. If it keeps happening, the error number shows why. |
 | No internet connection | The question was not sent. **Try again** sends it without marking again. |
+| Your API key is saved, but Android can't open it | Try again or restart the phone. If that doesn't help, enter the key again. |
 | The API key was not accepted | Enter the key again in Fastlearn. |
 | No credit left | Add credit at https://platform.claude.com under Billing. |
 | Too many requests | Your API account's rate limit. Wait and tap **Try again**. |

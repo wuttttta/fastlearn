@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.os.SystemClock
 import android.util.Base64
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +15,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -31,30 +34,52 @@ class KeyBox(private val prefs: SharedPreferences) {
 
     fun has() = prefs.contains(PREF)
 
+    /** Why a key that is saved could not be opened by the last [load]; null when all is well. */
+    var trouble: String? = null
+        private set
+
     fun save(apiKey: String) {
         val cipher = Cipher.getInstance(TRANSFORM)
-        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
+        // Always a new one, so entering the key again works even when the old one is broken.
+        cipher.init(Cipher.ENCRYPT_MODE, newWrappingKey())
         val sealed = cipher.iv + cipher.doFinal(apiKey.toByteArray())
-        prefs.edit().putString(PREF, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(PREF, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
     }
 
-    /** Null when there is none, or when the Keystore can no longer open it. */
+    /** Null when there is none, or when the Keystore can't open it: then [trouble] says why. */
     fun load(): String? {
+        trouble = null
         val sealed = Base64.decode(prefs.getString(PREF, null) ?: return null, Base64.NO_WRAP)
-        return try {
-            val cipher = Cipher.getInstance(TRANSFORM)
-            cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, sealed, 0, IV_BYTES))
-            String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
-        } catch (e: GeneralSecurityException) {
-            null
+        repeat(TRIES) { attempt ->
+            if (attempt > 0) SystemClock.sleep(PAUSE_MS) // the Keystore can be briefly unavailable
+            try {
+                // Never makes a new wrapping key here: that would lock the saved key out for good.
+                val wrapping = wrappingKey()
+                if (wrapping == null) {
+                    trouble = "its Keystore key is gone"
+                } else {
+                    val cipher = Cipher.getInstance(TRANSFORM)
+                    cipher.init(Cipher.DECRYPT_MODE, wrapping, GCMParameterSpec(128, sealed, 0, IV_BYTES))
+                    val key = String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES))
+                    trouble = null
+                    return key
+                }
+            } catch (e: GeneralSecurityException) {
+                trouble = e.javaClass.simpleName
+            } catch (e: ProviderException) {
+                trouble = e.javaClass.simpleName
+            }
         }
+        Log.w("Fastlearn", "saved key can't be opened: $trouble")
+        return null
     }
 
     fun clear() = prefs.edit().remove(PREF).apply()
 
-    private fun wrappingKey(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as SecretKey?)?.let { return it }
+    private fun wrappingKey(): SecretKey? =
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as SecretKey?
+
+    private fun newWrappingKey(): SecretKey {
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -68,6 +93,8 @@ class KeyBox(private val prefs: SharedPreferences) {
         const val ALIAS = "api_key"
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
+        const val TRIES = 3
+        const val PAUSE_MS = 100L
     }
 }
 

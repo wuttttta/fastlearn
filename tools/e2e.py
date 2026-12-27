@@ -296,6 +296,19 @@ def t13_lock_screen():
         sh('input keyevent 223'); gone('bubble'); time.sleep(pause)
         sh('input keyevent 224'); time.sleep(pause); sh('wm dismiss-keyguard'); window('bubble')
 
+def t98_unreadable_key():
+    """A key the Keystore can't open is reported as that, and is neither deleted nor replaced."""
+    path = 'shared_prefs/fastlearn.xml'; service(False)
+    def rewrite(change):
+        sh(f'am force-stop {PKG}'); old = sh(f'run-as {PKG} cat {path}'); new = change(old); assert new != old
+        subprocess.run(['adb', 'shell', f"run-as {PKG} sh -c 'cat > {path}'"], input=new.encode(), check=True, timeout=60); return old
+    # Changes one character in the middle of the encrypted key.
+    flip = lambda xml: re.sub(r'(name="api_key">.{24})(.)', lambda m: m[1] + ('A' if m[2] != 'A' else 'B'), xml)
+    good = rewrite(flip); service(True); target(); tap_bubble(); problem("can't open it right now"); window('answer'); time.sleep(1); shot('unreadable-key')
+    back(); gone('answer'); assert 'name="api_key"' in sh(f'run-as {PKG} cat {path}'), 'the saved key was deleted'
+    service(False); rewrite(lambda _: good); service(True)
+    adb('logcat', '-c'); tap_bubble(); bubble_is('listening'); stop_listening()
+
 def t99_missing_key():
     open_setup()
     # The Speed list has made the page longer, so scroll back up to the key.

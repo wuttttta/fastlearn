@@ -186,7 +186,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         if (capturing || marker != null || locked) return
         abandon()
         val problem = when {
-            store.key.load() == null -> Session.NO_KEY
+            store.key.load() == null -> Session.noKey(store)
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> NO_PERMISSION
             !Hearing.available(this) -> NO_RECOGNITION
             else -> null
@@ -262,7 +262,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         val apiKey = store.key.load()
         if (apiKey == null) {
             openPanel(atTop = false)
-            showProblem(Session.NO_KEY, retry = null)
+            showProblem(Session.noKey(store), retry = null)
             return
         }
 
