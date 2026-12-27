@@ -1,0 +1,3 @@
+PASS key still there before the update (version 1.0.1)
+PASS key still there after the update (version 1.0.2)
+PASS key still there after a restart (version 1.0.2)
