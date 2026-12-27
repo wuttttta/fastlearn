@@ -13,7 +13,7 @@ PKG = 'io.github.wuttttta.fastlearn'
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 ANSWER = ('**This is the marked part.** It shows how two colours mix.\n\n$$\nx = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}\n$$\n\n'
           '- Red grows with $x$\n- Green grows with $y$\n\n```python\nprint("hello")\n```\n\nWant to go deeper on mixing?')
-received, mode = [], {'now': 'ok'}
+received, mode, before = [], {'now': 'ok'}, {}
 
 
 class Api(BaseHTTPRequestHandler):
@@ -101,9 +101,10 @@ def hide_keyboard():
     if 'mInputShown=true' in sh('dumpsys input_method'): back(); time.sleep(1)
 
 def target(secure=False):
-    sh('input keyevent 3'); adb('logcat', '-c')
+    sh('input keyevent 3'); time.sleep(1.5); adb('logcat', '-c')
     sh(f'am start -f 0x10008000 -n {PKG}/.TargetActivity --ez secure {str(secure).lower()}')
-    until('target app', lambda: 'created' in logs('FastlearnTarget')); time.sleep(1.5)
+    until('target app', lambda: 'created' in logs('FastlearnTarget')); time.sleep(2)
+    before['log'] = logs('FastlearnTarget')
 
 def picture(block): return Image.open(io.BytesIO(base64.b64decode(block['source']['data']))).convert('RGB')
 
@@ -150,7 +151,8 @@ def ask(name, box, size):
     return panel
 
 def still_there():
-    assert 'created' not in logs('FastlearnTarget').split('created', 1)[1] and 'paused' not in logs('FastlearnTarget'), 'the app underneath was disturbed'
+    since = logs('FastlearnTarget')[len(before['log']):].strip()
+    assert not since, f'the app underneath was disturbed:\nbefore:\n{before["log"]}\nsince:\n{since}'
 
 def screen(): return adb_shot().size
 def adb_shot(): return Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', binary=True)))
@@ -309,7 +311,7 @@ def main():
             failed.append(name); print(f'FAIL {name}: {e}', flush=True); traceback.print_exc()
             try:
                 shot(f'FAILED-{name}'); (OUT / f'FAILED-{name}.xml').write_text(sh('cat /sdcard/ui.xml', check=False))
-                (OUT / f'FAILED-{name}.log').write_text(adb('logcat', '-d')[-60000:])
+                (OUT / f'FAILED-{name}.log').write_text(adb('logcat', '-d')[-600000:])
                 back(); service(True)
             except Exception: pass
     crashes = adb('logcat', '-d', '-b', 'crash')
