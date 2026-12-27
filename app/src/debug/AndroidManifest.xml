@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug only: lets the emulator test reach its fake API over plain http, and gives it an app to mark. -->
+<!-- Debug only: lets the emulator test reach its fake API over plain http, an app to mark and a way to speak. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application
@@ -10,5 +10,13 @@
             android:exported="true"
             android:taskAffinity="io.github.wuttttta.fastlearn.target"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <receiver android:name=".TestSpeech" android:exported="true" />
+        <service
+            android:name=".FakeRecognition"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

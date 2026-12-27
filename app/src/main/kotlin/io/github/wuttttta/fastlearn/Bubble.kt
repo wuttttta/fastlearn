@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowInsets
@@ -14,13 +15,14 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import kotlin.math.hypot
 
-/** The floating button: tap to ask, drag to move. It settles on the nearer side of the screen. */
+/** The floating button: tap to start or stop listening, hold to mark a part, drag to move. It settles on the nearer side of the screen. */
 @SuppressLint("ViewConstructor")
 class Bubble(
     context: Context,
     private val windows: WindowManager,
     private val store: Store,
     private val onTap: () -> Unit,
+    private val onHold: () -> Unit,
 ) : OverlayRoot(context, null) {
 
     private val size = context.dpInt(48)
@@ -38,6 +40,38 @@ class Bubble(
             settle()
         }
 
+    /** What a hands-free session is doing, shown by the bubble's colour. */
+    enum class State(val color: Int, val says: String) {
+        OFF(Palette.ACCENT, "Fastlearn: start listening"),
+        LISTENING(0xFF2F7D6B.toInt(), "Fastlearn is listening"),
+        HEARING(0xFF1FA98A.toInt(), "Fastlearn hears you"),
+        THINKING(0xFFB98A1E.toInt(), "Fastlearn is thinking"),
+        SPEAKING(0xFF3E6FB0.toInt(), "Fastlearn is answering"),
+    }
+
+    var state = State.OFF
+        set(now) {
+            if (now == field) return
+            field = now
+            disc.setColor(now.color)
+            contentDescription = now.says
+            // Reading without touching the screen would otherwise turn it off.
+            keepScreenOn = now != State.OFF
+        }
+
+    private val disc = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Palette.ACCENT)
+        setStroke(context.dpInt(1), 0x66FFFFFF)
+    }
+
+    private var held = false
+    private val hold = Runnable {
+        held = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onHold()
+    }
+
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -50,16 +84,12 @@ class Bubble(
             ImageView(context).apply {
                 setImageResource(R.drawable.ic_mark)
                 setPadding(pad, pad, pad, pad)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Palette.ACCENT)
-                    setStroke(context.dpInt(1), 0x66FFFFFF)
-                }
+                background = disc
                 alpha = 0.92f
             },
             FrameLayout.LayoutParams(size, size),
         )
-        contentDescription = "Fastlearn: explain a part of the screen"
+        contentDescription = state.says
         isClickable = true
     }
 
@@ -107,11 +137,16 @@ class Bubble(
                 startX = params.x
                 startY = params.y
                 dragging = false
+                held = false
+                postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
-                if (!dragging && hypot(dx, dy) > slop) dragging = true
+                if (!dragging && !held && hypot(dx, dy) > slop) {
+                    dragging = true
+                    removeCallbacks(hold)
+                }
                 if (dragging) {
                     val area = safeArea()
                     params.x = (startX + dx.toInt()).coerceIn(area.left, area.right - size)
@@ -119,8 +154,14 @@ class Bubble(
                     windows.updateViewLayout(this, params)
                 }
             }
-            MotionEvent.ACTION_UP -> if (dragging) drop() else performClick()
-            MotionEvent.ACTION_CANCEL -> if (dragging) drop()
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(hold)
+                if (dragging) drop() else if (!held) performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(hold)
+                if (dragging) drop()
+            }
         }
         return true
     }

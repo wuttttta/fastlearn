@@ -1,8 +1,10 @@
 package io.github.wuttttta.fastlearn
 
+import android.Manifest
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -12,6 +14,7 @@ import android.security.advancedprotection.AdvancedProtectionManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -49,15 +52,24 @@ import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 
-/** Set-up: turn the service on, enter the key. Also shows how fast recent answers were. */
+/** Set-up: turn the service on, enter the key, allow the microphone. Also shows how fast recent answers were. */
 class MainActivity : ComponentActivity() {
 
     private lateinit var store: Store
     private val claude = Claude()
     private var hasKey by mutableStateOf(false)
+    private var hasMic by mutableStateOf(false)
+    private var micRefused by mutableStateOf(false)
     private var bubbleOn by mutableStateOf(true)
     private var advancedProtection by mutableStateOf(false)
     private var timings by mutableStateOf(emptyList<Timing>())
+
+    private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        hasMic = mayListen()
+        micRefused = !hasMic
+    }
+
+    private fun mayListen() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +91,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hasKey = store.key.load() != null
+        hasMic = mayListen()
         bubbleOn = store.bubbleOn
         timings = store.timings()
         advancedProtection = Build.VERSION.SDK_INT >= 36 &&
@@ -94,6 +107,7 @@ class MainActivity : ComponentActivity() {
             Text("Fastlearn", style = MaterialTheme.typography.headlineMedium)
             ServiceStep()
             KeyStep()
+            MicStep()
             if (AppState.serviceConnected) BubbleStep()
             if (timings.isNotEmpty()) Speed()
         }
@@ -127,9 +141,28 @@ class MainActivity : ComponentActivity() {
             "If Android says \"Restricted setting\": open App info below, tap the three dots at the top right, " +
                 "choose \"Allow restricted settings\", then try again. The menu entry appears only after Android has refused once.",
         )
-        TextButton({
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-        }) { Text("Open App info") }
+        AppInfoButton()
+    }
+
+    @Composable
+    private fun AppInfoButton() = TextButton({
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }) { Text("Open App info") }
+
+    @Composable
+    private fun MicStep() = Section("3. Let it hear your questions") {
+        if (hasMic) {
+            Text("Fastlearn may use the microphone. It listens only while the bubble is green, yellow or blue.")
+            return@Section
+        }
+        Text("Your voice is turned into text on this phone and is not sent anywhere. Only the text of a question and a picture of the screen go to Claude.")
+        Button({
+            askPermissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+        }) { Text("Allow the microphone") }
+        if (micRefused) {
+            Text("If Android no longer asks, open App info, tap Permissions, then Microphone, and allow it while using the app.")
+            AppInfoButton()
+        }
     }
 
     @Composable
@@ -189,12 +222,16 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun BubbleStep() = Section("3. Use it") {
+    private fun BubbleStep() = Section("4. Use it") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Show the bubble", Modifier.weight(1f))
             Switch(bubbleOn, { bubbleOn = it; store.bubbleOn = it })
         }
-        Text("Tap the bubble in any app, then drag a box around the part you mean. Back closes it.")
+        Text(
+            "Tap the bubble once and just read. Whenever something is unclear, ask out loud: Claude sees your screen and " +
+                "answers aloud. Say \"stop\" to interrupt. Tap the bubble again when you have finished.",
+        )
+        Text("Can't talk right now? Hold the bubble, then drag a box around the part you mean.")
         TextButton({
             getSystemService(StatusBarManager::class.java).requestAddTileService(
                 ComponentName(this, BubbleTile::class.java), getString(R.string.tile_label),
@@ -205,7 +242,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Speed() = Section("Speed") {
-        Text("Your waiting time for each question, without the time you spent drawing the box.")
+        Text("Your waiting time for each question: from the end of your spoken question, or without the time you spent drawing the box.")
         val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
         timings.forEach {
             Column {

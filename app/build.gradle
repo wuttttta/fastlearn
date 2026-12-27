@@ -64,6 +64,7 @@ android {
     sourceSets {
         main.kotlin.srcDirs += 'src/main/kotlin'
         debug.kotlin.srcDirs += 'src/debug/kotlin'
+        release.kotlin.srcDirs += 'src/release/kotlin'
         test.kotlin.srcDirs += 'src/test/kotlin'
     }
 }

@@ -21,6 +21,9 @@ import javax.crypto.spec.GCMParameterSpec
 /** Live state shared between the service and the app's screen; both run in the same process. */
 object AppState {
     var serviceConnected by mutableStateOf(false)
+
+    /** Ends the hands-free session, if there is one. Set by the service. */
+    var endSession: (() -> Unit)? = null
 }
 
 /** The API key, encrypted with a key that never leaves the Android Keystore. */
@@ -70,8 +73,8 @@ class KeyBox(private val prefs: SharedPreferences) {
 
 /**
  * How long one question took, in milliseconds. The time spent drawing the box is left out.
- * [capture]: tap to frozen picture. [prepare]: finger lifted to request sent. [firstWord]: finger
- * lifted to first word.
+ * [capture]: tap to frozen picture, 0 for a spoken question. [prepare] and [firstWord]: from lifting
+ * the finger, or from the end of the spoken question, to the request sent and to the first word.
  */
 data class Timing(val at: Long, val network: String, val capture: Long, val prepare: Long, val firstWord: Long, val kilobytes: Int) {
     val waited get() = capture + firstWord

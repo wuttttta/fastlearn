@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -52,7 +53,14 @@ class Panel(
     private var webReady = false
 
     private var onTop = false
-    
+
+    /** Small and without taking the keyboard and Back, for answers that are read aloud. */
+    private var calm = false
+
+    /** The user has touched the panel since it was opened. */
+    var touched = false
+        private set
+
     /** Share of the screen height, once the user has resized it. */
     private var fraction: Float? = null
     private val pending = StringBuilder()
@@ -68,6 +76,8 @@ class Panel(
     init {
         val side = context.dpInt(18)
         status.textSize = 14f
+        status.maxLines = 1
+        status.ellipsize = TextUtils.TruncateAt.END
         close.apply {
             text = "✕"
             textSize = 18f
@@ -125,8 +135,10 @@ class Panel(
         webReady = false
     }
 
-    fun open(atTop: Boolean) {
+    fun open(atTop: Boolean, calm: Boolean = false) {
         onTop = atTop
+        this.calm = calm
+        touched = false
         pending.clear()
         prepare()
         js("panel.clear()")
@@ -134,7 +146,7 @@ class Panel(
         setNotice(null)
         setStatus("Looking at it…")
         setContentVisible(true)
-        takeKeys(true)
+        takeKeys(!calm)
         place()
         addTo(windows, params)
         reportPlace()
@@ -178,7 +190,11 @@ class Panel(
     private fun place() {
         params.gravity = if (onTop) Gravity.TOP else Gravity.BOTTOM
         val bounds = windows.currentWindowMetrics.bounds
-        val usual = if (bounds.width() > bounds.height()) LANDSCAPE_FRACTION else PORTRAIT_FRACTION
+        val usual = when {
+            calm -> CALM_FRACTION
+            bounds.width() > bounds.height() -> LANDSCAPE_FRACTION
+            else -> PORTRAIT_FRACTION
+        }
         params.height = (available() * (fraction ?: usual)).toInt()
     }
 
@@ -209,7 +225,10 @@ class Panel(
                 takeKeys(false)
                 return true
             }
-            MotionEvent.ACTION_DOWN -> takeKeys(true)
+            MotionEvent.ACTION_DOWN -> {
+                touched = true
+                takeKeys(true)
+            }
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -316,6 +335,7 @@ class Panel(
         const val WRAP = WindowParams.WRAP_CONTENT
         const val PORTRAIT_FRACTION = 0.45f
         const val LANDSCAPE_FRACTION = 0.6f
+        const val CALM_FRACTION = 0.3f
         const val MIN_FRACTION = 0.2f
         const val CLOSE_FRACTION = 0.13f
     }

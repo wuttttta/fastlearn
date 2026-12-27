@@ -1,5 +1,6 @@
 package io.github.wuttttta.fastlearn
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
@@ -7,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
@@ -27,11 +29,11 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Runs the whole flow: bubble, capture, marking, answer. It is an accessibility service because that
+ * Runs the whole flow: bubble, hands-free session, capture, marking, answer. It is an accessibility service because that
  * is the only way to take a screenshot without a system prompt each time; it asks for no events, no
  * screen text and no gestures.
  */
-class OverlayService : AccessibilityService() {
+class OverlayService : AccessibilityService(), Session.Host {
 
     private val main = Handler(Looper.getMainLooper())
     private val background = Executors.newSingleThreadExecutor()
@@ -45,6 +47,7 @@ class OverlayService : AccessibilityService() {
     private var ready = false
     private var locked = false
     private var marker: Marker? = null
+    private var session: Session? = null
 
     /** Goes up with every new question, so late results of an abandoned one are dropped. */
     private var turn = 0
@@ -77,7 +80,12 @@ class OverlayService : AccessibilityService() {
     }
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
-        if (name == Store.BUBBLE_ON) main.post { updateBubble() }
+        if (name == Store.BUBBLE_ON) {
+            main.post {
+                if (ready && !store.bubbleOn) endSession()
+                updateBubble()
+            }
+        }
     }
 
     override fun onServiceConnected() {
@@ -86,7 +94,7 @@ class OverlayService : AccessibilityService() {
         overlayContext = createWindowContext(display, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
         windows = overlayContext.getSystemService(WindowManager::class.java)
         store = Store(this)
-        bubble = Bubble(overlayContext, windows, store, ::onBubbleTap)
+        bubble = Bubble(overlayContext, windows, store, ::onBubbleTap, ::onBubbleHold)
         panel = Panel(overlayContext, windows, ::closePanel, onMoved = { bubble.keepOut = it })
         ready = true
         locked = keyguardLocked()
@@ -101,6 +109,7 @@ class OverlayService : AccessibilityService() {
         )
         store.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         AppState.serviceConnected = true
+        AppState.endSession = { main.post { if (ready) endSession() } }
         updateBubble()
         checkLock.run()
     }
@@ -122,8 +131,10 @@ class OverlayService : AccessibilityService() {
 
     private fun shutDown() {
         if (!ready) return
+        endSession()
         ready = false
         AppState.serviceConnected = false
+        AppState.endSession = null
         abandon()
         bubble.hide()
         panel.hide()
@@ -151,6 +162,7 @@ class OverlayService : AccessibilityService() {
     /** Nothing of the app shows on the lock screen. An open answer is back after unlocking. */
     private fun setLocked(on: Boolean) {
         locked = on
+        if (on) endSession()
         if (on && (marker != null || capturing)) abandon()
         panel.visibility = if (on) View.GONE else View.VISIBLE
         updateBubble()
@@ -168,8 +180,80 @@ class OverlayService : AccessibilityService() {
 
     // ---- the flow ----
 
+    /** Starts or ends a hands-free session. */
     private fun onBubbleTap() {
+        if (session != null) return endSession()
         if (capturing || marker != null || locked) return
+        abandon()
+        val problem = when {
+            store.key.load() == null -> Session.NO_KEY
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> NO_PERMISSION
+            !Hearing.available(this) -> NO_RECOGNITION
+            else -> null
+        }
+        if (problem != null) {
+            openPanel(atTop = false)
+            showProblem(problem, retry = null)
+            return
+        }
+        panel.hide()
+        panel.prepare()
+        main.removeCallbacks(freePanel)
+        val started = Session(this, store, claude, panel, background, this)
+        session = started
+        ListenService.start(this) { if (session === started) started.listen() }
+    }
+
+    private fun endSession() {
+        val ending = session ?: return
+        session = null
+        ending.close()
+        ListenService.stop(this)
+        bubble.state = Bubble.State.OFF
+        closePanel()
+    }
+
+    // What the session needs from here:
+
+    override fun photograph(result: (ByteArray?) -> Unit) {
+        val asking = session
+        if (capturing || locked) return result(null)
+        capturing = true
+        blankOwnWindows {
+            if (session !== asking) return@blankOwnWindows
+            capture(mayRetry = true, { session === asking }) { got ->
+                capturing = false
+                updateBubble()
+                if (panel.onScreen) panel.setContentVisible(true)
+                if (got !is Capture.Done) return@capture result(null)
+                background.execute {
+                    val picture = Pictures.detail(got.screen, null)
+                    main.post { if (session === asking) result(picture) }
+                }
+            }
+        }
+    }
+
+    override fun openAnswer() = openPanel(atTop = false, calm = true)
+
+    override fun hideAnswer() = panel.hide()
+
+    override fun showState(state: Bubble.State) {
+        bubble.state = state
+    }
+
+    override fun endSession(why: Problem?) {
+        endSession()
+        if (why == null) return
+        openPanel(atTop = false)
+        showProblem(why, retry = null)
+    }
+
+    /** One question about a part of the screen, by drawing a box around it. */
+    private fun onBubbleHold() {
+        if (marker != null || locked) return
+        endSession()
+        if (capturing) return
         abandon()
         val thisTurn = turn
         val tappedAt = SystemClock.elapsedRealtime()
@@ -178,7 +262,7 @@ class OverlayService : AccessibilityService() {
         val apiKey = store.key.load()
         if (apiKey == null) {
             openPanel(atTop = false)
-            showProblem(Problem("Add your Claude API key first. You only do this once.", needsKey = true), retry = null)
+            showProblem(Session.NO_KEY, retry = null)
             return
         }
 
@@ -187,7 +271,7 @@ class OverlayService : AccessibilityService() {
         blankOwnWindows {
             if (thisTurn != turn) return@blankOwnWindows
             panel.hide()
-            capture(mayRetry = true, thisTurn) { result ->
+            capture(mayRetry = true, { thisTurn == turn }) { result ->
                 capturing = false
                 when (result) {
                     is Capture.Failed -> {
@@ -221,8 +305,8 @@ class OverlayService : AccessibilityService() {
         class Failed(val problem: Problem) : Capture
     }
 
-    private fun capture(mayRetry: Boolean, thisTurn: Int, result: (Capture) -> Unit) {
-        fun report(capture: Capture) = main.post { if (ready && thisTurn == turn) result(capture) }
+    private fun capture(mayRetry: Boolean, wanted: () -> Boolean, result: (Capture) -> Unit) {
+        fun report(capture: Capture) = main.post { if (ready && wanted()) result(capture) }
         val callback = object : TakeScreenshotCallback {
             override fun onSuccess(screenshot: ScreenshotResult) {
                 val buffer = screenshot.hardwareBuffer
@@ -241,7 +325,7 @@ class OverlayService : AccessibilityService() {
             override fun onFailure(errorCode: Int) {
                 Log.w(TAG, "screenshot failed: $errorCode")
                 if (errorCode == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && mayRetry) {
-                    main.postDelayed({ if (ready && thisTurn == turn) capture(false, thisTurn, result) }, 400)
+                    main.postDelayed({ if (ready && wanted()) capture(false, wanted, result) }, 400)
                 } else {
                     report(Capture.Failed(if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) PROTECTED else CAPTURE_FAILED))
                 }
@@ -334,18 +418,18 @@ class OverlayService : AccessibilityService() {
 
     private var panelIsOnTop = false
 
-    private fun openPanel(atTop: Boolean) {
+    private fun openPanel(atTop: Boolean, calm: Boolean = false) {
         panelIsOnTop = atTop
         main.removeCallbacks(freePanel)
-        panel.open(atTop)
+        panel.open(atTop, calm)
         updateBubble()
     }
 
-    private fun showProblem(problem: Problem, retry: (() -> Unit)?) {
+    override fun showProblem(problem: Problem, retry: (() -> Unit)?) {
         Log.i(TAG, "problem: ${problem.text}")
         panel.setStatus("Fastlearn")
         when {
-            problem.needsKey -> panel.setNotice(problem.text, "Open Fastlearn") {
+            problem.needsApp -> panel.setNotice(problem.text, "Open Fastlearn") {
                 closePanel()
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -355,6 +439,7 @@ class OverlayService : AccessibilityService() {
     }
 
     private fun closePanel() {
+        session?.hush()
         abandon()
         panel.hide()
         main.removeCallbacks(freePanel)
@@ -380,7 +465,7 @@ class OverlayService : AccessibilityService() {
         closeMarker()
     }
 
-    private fun networkName(): String {
+    override fun networkName(): String {
         val manager = getSystemService(ConnectivityManager::class.java)
         val now = manager.getNetworkCapabilities(manager.activeNetwork) ?: return "offline"
         return when {
@@ -394,6 +479,8 @@ class OverlayService : AccessibilityService() {
         const val TAG = "Fastlearn"
         const val PANEL_KEPT_MS = 10 * 60 * 1000L
 
+        val NO_PERMISSION = Problem("Fastlearn needs the microphone permission to hear your questions.", needsApp = true)
+        val NO_RECOGNITION = Problem("This phone can't turn speech into text by itself, and Fastlearn doesn't send your voice anywhere. You can still hold the bubble and mark a part of the screen.")
         val CAPTURE_FAILED = Problem("Android could not take the screenshot. Try again in a moment.")
         val PROTECTED = Problem("This app blocks screenshots, so there is nothing to explain. Banking apps, some video apps and private browser tabs do this. Nothing was sent.")
         val PROTECTED_PART = Problem("The part you marked came out completely black, so the app is probably protecting it from screenshots. Nothing was sent.")
