@@ -97,6 +97,9 @@ def ui(text):
 def tap_ui(text):
     l, t, r, b = ui(text); tap((l + r) / 2, (t + b) / 2)
 
+def hide_keyboard():
+    if 'mInputShown=true' in sh('dumpsys input_method'): back(); time.sleep(1)
+
 def target(secure=False):
     sh('input keyevent 3'); adb('logcat', '-c')
     sh(f'am start -W -f 0x10008000 -n {PKG}/.TargetActivity --ez secure {str(secure).lower()}')
@@ -147,13 +150,25 @@ def adb_shot(): return Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', 
 
 # ---- the checks ----
 
+def service(on):
+    sh(f"settings put secure enabled_accessibility_services {f'{PKG}/{PKG}.OverlayService' if on else 'none/none'}")
+    window('bubble') if on else gone('bubble')
+
+def open_setup():
+    # Reading the screen with uiautomator suspends accessibility services, which changes this page.
+    # So its checks run with the service off, as on a first install.
+    service(False)
+    sh('input keyevent 3'); sh(f'am start -W -n {PKG}/.MainActivity'); time.sleep(2)
+    w, h = screen(); sh(f'input swipe {w // 2} {int(h * .8)} {w // 2} {int(h * .2)} 300'); time.sleep(1)
+
 def t01_setup():
-    sh(f'am start -W -n {PKG}/.MainActivity')
+    open_setup()
     for key, wanted in (('sk-ant-wrong', 'Claude did not accept'), ('sk-ant-good', 'The key works')):
-        tap_ui('API key'); time.sleep(1); sh(f'input text {key}'); time.sleep(1); back(); time.sleep(1)
+        tap_ui('API key'); time.sleep(1); sh(f'input text {key}'); time.sleep(1); hide_keyboard()
         tap_ui('Save key'); ui(wanted)
         if key.endswith('wrong'):
-            tap_ui('API key'); sh('input keyevent 123'); sh('input keyevent ' + ' '.join(['67'] * 20)); back(); time.sleep(1)
+            tap_ui('API key'); sh('input keyevent 123'); sh('input keyevent ' + ' '.join(['67'] * 20)); hide_keyboard()
+    service(True)
     assert 'sk-ant' not in sh(f'run-as {PKG} cat shared_prefs/fastlearn.xml'), 'key stored in the clear'
     assert 'sk-ant' not in adb('logcat', '-d'), 'key in the log'
 
@@ -250,7 +265,7 @@ def t13_lock_screen():
     target(); sh('input keyevent 223'); gone('bubble'); sh('input keyevent 224'); time.sleep(1); sh('wm dismiss-keyguard'); window('bubble')
 
 def t14_missing_key():
-    sh(f'am start -W -n {PKG}/.MainActivity'); tap_ui('Remove key'); ui('The key was removed')
+    open_setup(); tap_ui('Remove key'); ui('The key was removed'); service(True)
     target(); tap_bubble(); problem('Add your Claude API key'); time.sleep(1); shot('no-key'); back(); gone('answer')
 
 
@@ -264,7 +279,9 @@ def main():
         try: test(); print(f'PASS {name}', flush=True)
         except Exception as e:
             failed.append(name); print(f'FAIL {name}: {e}', flush=True); traceback.print_exc()
-            try: shot(f'FAILED-{name}'); (OUT / f'FAILED-{name}.log').write_text(adb('logcat', '-d')[-60000:])
+            try:
+                shot(f'FAILED-{name}'); (OUT / f'FAILED-{name}.xml').write_text(sh('cat /sdcard/ui.xml', check=False))
+                (OUT / f'FAILED-{name}.log').write_text(adb('logcat', '-d')[-60000:])
             except Exception: pass
             back()
     crashes = adb('logcat', '-d', '-b', 'crash')
