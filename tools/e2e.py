@@ -199,7 +199,7 @@ def open_setup():
     def started():
         sh(f'am start -n {PKG}/.MainActivity'); time.sleep(3)
         return 'MainActivity' in (re.search(r'mCurrentFocus=.*', sh('dumpsys window')) or [''])[0]
-    until('set-up screen', started, 60); time.sleep(1)
+    until('set-up screen', started, 60); time.sleep(1); hide_keyboard()
     w, h = screen(); sh(f'input swipe {w // 2} {int(h * .8)} {w // 2} {int(h * .2)} 300'); time.sleep(1)
 
 def t01_setup():
@@ -379,7 +379,8 @@ def t29_subject_with_material_and_memory():
     listening(); n = len(received); say('what now'); heard_by_claude('what now', n)
     assert NOTES in received[-1]['system'][2]['text'] and received[-1]['system'][1] == system[1], 'the notes were not used'
     bubble_is('listening'); stop_listening(); until('notes written', lambda: 'notes: updated' in logs('Fastlearn'))
-    open_setup(); scroll_to('Biology'); tap_ui('Details'); scroll_to('Still difficult'); shot('subject-4-notes')
+    # The app comes back to the page that was left open.
+    open_setup(); scroll_to('Still difficult'); shot('subject-4-notes'); back(); scroll_to('Biology'); tap_ui('Details'); ui('About you')
     # Without a subject nothing extra is sent and nothing is remembered.
     back(); scroll_to('No subject'); tap_ui('No subject'); service(True); takes = len(note_requests)
     listening(); n = len(received); say('just a question'); heard_by_claude('just a question', n); assert isinstance(received[-1]['system'], str)
