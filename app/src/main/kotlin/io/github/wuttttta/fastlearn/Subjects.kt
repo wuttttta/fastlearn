@@ -111,18 +111,24 @@ class Subjects(private val root: File) {
     private fun materialFile(id: String, material: String) = File(dir(id), "material-$material.txt")
     private fun textOf(file: File) = if (file.exists()) file.readText() else ""
 
-    private fun read(id: String): JSONObject? = try {
-        JSONObject(File(dir(id), INFO).takeIf { it.exists() }?.readText() ?: return null)
-    } catch (e: JSONException) {
-        null
+    private fun read(id: String): JSONObject? {
+        val file = File(dir(id), INFO)
+        if (!file.exists()) return null
+        return try {
+            JSONObject(file.readText())
+        } catch (e: JSONException) {
+            null
+        }
     }
 
     private fun write(id: String, info: JSONObject) = save(File(dir(id), INFO), info.toString())
 
-    private fun change(id: String, how: (JSONObject) -> Unit): Unit = synchronized(lock) {
-        val info = read(id) ?: return
-        how(info)
-        write(id, info)
+    private fun change(id: String, how: (JSONObject) -> Unit) {
+        synchronized(lock) {
+            val info = read(id) ?: return
+            how(info)
+            write(id, info)
+        }
     }
 
     /** Whole or not at all, even if the phone dies in the middle. */
