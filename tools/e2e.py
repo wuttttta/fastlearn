@@ -517,9 +517,16 @@ def release_check():
 def first_bubble():
     """Right after the emulator's first start everything is slow. How slow is reported, not hidden."""
     began = time.time()
-    try: until('first bubble', lambda: windows().get('Fastlearn bubble'), 120)
+    def bubble():
+        # Android can drop the switch again while it is still registering the app that was just installed.
+        # Only that is repaired here: a missing bubble while the switch is on is a real failure.
+        if PKG not in sh('settings get secure enabled_accessibility_services'):
+            print(f'   Android had dropped the switch after {time.time() - began:.0f} s, set again', flush=True)
+            sh(f'settings put secure enabled_accessibility_services {PKG}/{PKG}.OverlayService'); sh('settings put secure accessibility_enabled 1')
+        return windows().get('Fastlearn bubble')
+    try: until('first bubble', bubble, 120)
     except AssertionError:
-        shot('FAILED-start'); (OUT / 'FAILED-start.log').write_text(adb('logcat', '-d')[-900000:])
+        shot('FAILED-start'); (OUT / 'FAILED-start.log').write_text(adb('logcat', '-d', '-b', 'all'))
         print('service enabled:', sh('settings get secure enabled_accessibility_services').strip())
         print('process:', sh(f'pidof {PKG}', check=False).strip() or 'not running')
         print(*re.findall(r'.*(?:Bound services|Binding services|Crashed services|isKeyguardShowing|mShowing=).*', sh('dumpsys accessibility') + sh('dumpsys window')), sep='\n')
