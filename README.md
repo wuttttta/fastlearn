@@ -7,8 +7,9 @@ updates itself from this repo's [releases](https://github.com/wuttttta/fastlearn
 also install the APK by hand from the
 [latest release](https://github.com/wuttttta/fastlearn/releases/latest).
 
-A small bubble that stays on top of every app. Tap it, drag a box around the part you don't
-understand, and Claude explains that part right there. The app you were using stays open underneath.
+Read anything on your phone and just ask out loud when something is unclear. Claude sees your screen at
+that moment and answers aloud, without you touching the phone. A small bubble on top of every app starts
+and stops it.
 
 It needs Android 14 or later and your own Claude API key. It is an independent app, not made by or
 connected to Anthropic's Claude app.
@@ -47,19 +48,54 @@ readers, and Fastlearn can't work. Fastlearn tells you when this is the case.
    spending limit there too.
 2. Paste the key in Fastlearn and tap **Save key**. The app checks it with a free request.
 
-### 4. Optional: the Quick Settings tile
+### 4. Allow the microphone
+
+Tap **Allow the microphone** in Fastlearn. Android also asks about notifications: one is shown while
+Fastlearn is listening, with a **Stop** button.
+
+Speech is recognised in your phone's language. If Android has to download that language first,
+Fastlearn tells you.
+
+### 5. Optional: the Quick Settings tile
 
 Tap **Add the Quick Settings tile** in Fastlearn. The tile shows and hides the bubble.
 
 ## Use it
 
-- **Tap the bubble.** The screen freezes and dims.
+### Hands-free
+
+1. **Tap the bubble once.** It turns green: Fastlearn is listening.
+2. **Read, in any app.** When something is unclear, ask: *"What does this second paragraph mean?"*
+3. **Claude answers aloud**, and a small panel shows the text. It closes by itself 20 seconds after the
+   answer; touch it to keep it open.
+4. **Ask on** whenever you like. Claude remembers what you talked about in this session and always sees
+   the screen as it is now.
+5. **Tap the bubble again** when you have finished.
+
+Say **"stop"** to end an answer, or just ask the next question over it. If you talk to someone else,
+Claude should notice that it isn't meant and stay silent, but that speech is still sent (see
+[Privacy](#privacy)), so tap the bubble before a longer conversation.
+
+| Bubble | Meaning |
+|---|---|
+| Orange | Off: the microphone is not used |
+| Green | Listening; brighter while it hears you |
+| Yellow | Claude is thinking |
+| Blue | Claude is answering |
+
+The screen stays on while it is listening. Listening ends when you lock the phone, and after 30 minutes
+without a question.
+
+### Without talking
+
+- **Hold the bubble.** The screen freezes and dims.
 - **Drag a box** around the part you mean. Lifting your finger sends it. **Whole screen** sends
   everything; **Cancel** or Back stops.
 - **Read the answer** in the panel, on the side away from your box. Drag its top strip to resize it.
   Swipe it towards the edge, tap ✕ or press Back to close it.
-- You can keep using the app underneath while the panel is open. After you touch that app, Back
-  belongs to it again.
+
+### The bubble
+
 - **Move the bubble** by dragging it. It remembers its place.
 
 ## Messages you may see
@@ -68,6 +104,8 @@ Tap **Add the Quick Settings tile** in Fastlearn. The tile shows and hides the b
 |---|---|
 | This app blocks screenshots | Banking apps, some video apps and private browser tabs do this. Nothing was sent. |
 | The part you marked came out completely black | Usually a protected video inside a normal app. Nothing was sent. |
+| Fastlearn can't use the microphone | Check its microphone permission, and **Microphone access** in Quick Settings. |
+| This phone can't turn speech into text by itself | Only marking a part of the screen works on this phone. |
 | No internet connection | The question was not sent. **Try again** sends it without marking again. |
 | The API key was not accepted | Enter the key again in Fastlearn. |
 | No credit left | Add credit at https://platform.claude.com under Billing. |
@@ -78,13 +116,18 @@ both as the same black picture.
 
 ## Privacy
 
-- It takes a screenshot **only when you tap the bubble**.
+- **The microphone is used only while the bubble is not orange.** Your voice is turned into text by the
+  phone's own offline speech recognition. The sound is not saved and not sent to Claude.
+- While it is listening, it takes a screenshot **only when it hears words**. The text of what was said and
+  that picture are sent to Claude. This includes things said to someone else: Claude is told to ignore
+  those, but only after receiving them.
+- While it is not listening, it takes a screenshot **only when you hold the bubble**.
 - The accessibility service is used for the screenshot and for drawing the bubble and panel. It does
   not ask Android for the text on the screen, what you type, or the ability to tap for you
   ([its declaration](app/src/main/res/xml/overlay_service.xml)).
 - Pictures stay in memory and are never saved on the phone. They go only to the Claude API.
-- Two pictures are sent: the marked part, and a smaller view of the **whole screen** so Claude has the
-  context. Whatever else is on the screen at that moment is therefore sent too.
+- A spoken question sends the **whole screen**. A marked part is sent with a smaller view of the whole
+  screen, for context. Whatever else is on the screen at that moment is therefore sent too.
 - The API key is encrypted with a key held by the Android Keystore. It is not in backups or logs.
 - No analytics. The **Speed** list in the app is kept on the phone and holds only times, sizes and
   "Wi-Fi" or "mobile data".

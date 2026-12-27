@@ -13,6 +13,7 @@ PKG = 'io.github.wuttttta.fastlearn'
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 ANSWER = ('**This is the marked part.** It shows how two colours mix.\n\n$$\nx = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}\n$$\n\n'
           '- Red grows with $x$\n- Green grows with $y$\n\n```python\nprint("hello")\n```\n\nWant to go deeper on mixing?')
+SPOKEN = ['Entropy counts the ways things can be arranged. ', 'More ways means more disorder.\n\n$$\nS = k \\ln W\n$$\n\n', 'That is all there is to it.']
 received, mode, before = [], {'now': 'ok'}, {}
 
 
@@ -42,8 +43,10 @@ class Api(BaseHTTPRequestHandler):
         self.send_header('content-type', 'text/event-stream'); self.send_header('connection', 'close'); self.end_headers()
         def event(o): self.wfile.write(f"event: {o['type']}\ndata: {json.dumps(o)}\n\n".encode()); self.wfile.flush()
         event({'type': 'message_start', 'message': {}})
-        for i in range(0, len(ANSWER), 9):
-            event({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': ANSWER[i:i + 9]}})
+        answer = {'voice': ''.join(SPOKEN), 'long': 'This is a very long sentence that goes on and on about nothing at all. ' * 20, 'skip': '[skip]'}.get(mode['now'], ANSWER)
+        if mode['now'] == 'slow': time.sleep(4)
+        for i in range(0, len(answer), 9):
+            event({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': answer[i:i + 9]}})
             time.sleep(0.02)
         event({'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}})
         event({'type': 'message_stop'})
@@ -84,6 +87,8 @@ def logs(tag): return adb('logcat', '-d', '-s', f'{tag}:I')
 def tap(x, y): sh(f'input tap {int(x)} {int(y)}')
 def tap_bubble():
     l, t, r, b = window('bubble'); tap((l + r) / 2, (t + b) / 2)
+def hold_bubble():
+    l, t, r, b = window('bubble'); x, y = (l + r) // 2, (t + b) // 2; sh(f'input swipe {x} {y} {x} {y} 900')
 def back(): sh('input keyevent 4')
 def problem(text): until(f'message "{text}"', lambda: text in logs('Fastlearn'))
 
@@ -117,7 +122,7 @@ def ask(name, box, size):
     """One tap and one drag; checks the pictures that were sent."""
     w, h = size; x1, y1, x2, y2 = box
     n = len(received)
-    tap_bubble(); window('marking'); time.sleep(0.6); shot(f'{name}-1-marking')
+    hold_bubble(); window('marking'); time.sleep(0.6); shot(f'{name}-1-marking')
     sh(f'input swipe {x1} {y1} {x2} {y2} 500')
     panel = window('answer'); gone('marking')
     until('request', lambda: len(received) > n); time.sleep(3); shot(f'{name}-2-answer')
@@ -203,14 +208,17 @@ def t03_portrait_bottom_mark_and_reuse():
     ask('second', (int(w * .1), int(h * .3), int(w * .6), int(h * .42)), size)
     back(); gone('answer'); still_there()
 
+def t035_no_microphone_permission():
+    target(); tap_bubble(); problem('microphone permission'); window('answer'); time.sleep(1); shot('no-microphone'); back(); gone('answer')
+
 def t04_back_cancels_marking():
     target(); n = len(received)
-    tap_bubble(); window('marking'); back(); gone('marking'); window('bubble')
+    hold_bubble(); window('marking'); back(); gone('marking'); window('bubble')
     assert len(received) == n; still_there()
 
 def t05_whole_screen():
     target(); n = len(received); w, h = screen()
-    tap_bubble(); l, t, r, b = window('marking'); time.sleep(.6)
+    hold_bubble(); l, t, r, b = window('marking'); time.sleep(.6)
     density = int(re.search(r'(\d+)\s*$', sh('wm density').strip())[1]) / 160
     nav = h - window_bottom_inset()
     tap(w / 2 + 50 * density, nav - 40 * density)
@@ -238,21 +246,21 @@ def t07_landscape():
         assert w > h
         ask('landscape', (int(w * .2), int(h * .2), int(w * .5), int(h * .45)), size)
         back(); gone('answer'); still_there()
-        tap_bubble(); window('marking'); sh('settings put system user_rotation 0'); gone('marking')
+        hold_bubble(); window('marking'); sh('settings put system user_rotation 0'); gone('marking')
         l, t, r, b = window('bubble'); assert r <= h and b <= w, 'bubble off screen after turning'
     finally:
         sh('settings put system user_rotation 0'); time.sleep(2)
 
 def t08_protected():
     target(secure=True); n = len(received)
-    tap_bubble(); problem('blocks screenshots'); window('answer'); time.sleep(1); shot('protected')
+    hold_bubble(); problem('blocks screenshots'); window('answer'); time.sleep(1); shot('protected')
     assert len(received) == n, 'a protected screen was sent'
     back(); gone('answer')
 
 def t09_rate_limit():
     target(); mode['now'] = 'limit'
     try:
-        w, h = screen(); tap_bubble(); window('marking'); time.sleep(.6)
+        w, h = screen(); hold_bubble(); window('marking'); time.sleep(.6)
         sh(f'input swipe {w // 5} {h // 5} {w // 2} {h // 3} 400'); problem('Try again in 7 s'); time.sleep(1); shot('rate-limit')
     finally: mode['now'] = 'ok'
     back(); gone('answer')
@@ -260,7 +268,7 @@ def t09_rate_limit():
 def t10_offline():
     target(); sh('cmd connectivity airplane-mode enable'); time.sleep(3)
     try:
-        w, h = screen(); tap_bubble(); window('marking'); time.sleep(.6)
+        w, h = screen(); hold_bubble(); window('marking'); time.sleep(.6)
         sh(f'input swipe {w // 5} {h // 5} {w // 2} {h // 3} 400'); problem('No internet connection'); time.sleep(1); shot('offline')
     finally: sh('cmd connectivity airplane-mode disable'); time.sleep(5)
     back(); gone('answer')
@@ -268,7 +276,7 @@ def t10_offline():
 def t11_quick_repeat():
     target()
     for _ in range(3):
-        tap_bubble(); window('marking'); back(); gone('marking')
+        hold_bubble(); window('marking'); back(); gone('marking')
     assert 'could not take' not in logs('Fastlearn')
 
 def t12_drag_is_remembered_and_survives_a_kill():
@@ -285,9 +293,103 @@ def t13_lock_screen():
         sh('input keyevent 223'); gone('bubble'); time.sleep(pause)
         sh('input keyevent 224'); time.sleep(pause); sh('wm dismiss-keyguard'); window('bubble')
 
-def t14_missing_key():
+def t99_missing_key():
     open_setup(); tap_ui('Remove key'); ui('The key was removed'); service(True)
     target(); tap_bubble(); problem('Add your Claude API key'); time.sleep(1); shot('no-key'); back(); gone('answer')
+
+
+# ---- hands-free ----
+
+BUBBLE = {'off': (194, 97, 63), 'listening': (47, 125, 107), 'thinking': (185, 138, 30), 'speaking': (62, 111, 176)}
+
+def bubble_is(state):
+    def look():
+        l, t, r, b = window('bubble')
+        got = adb_shot().convert('RGB').getpixel(((l + r) // 2, t + (b - t) // 8))
+        return all(abs(g - w) < 30 for g, w in zip(got, BUBBLE[state]))
+    until(f'bubble {state}', look, 30)
+
+def say(words): sh(f"am broadcast -n {PKG}/.TestSpeech --es say '{words}'")
+
+def heard_by_claude(words, n):
+    until(f'question "{words}"', lambda: len(received) > n, 30)
+    last = received[-1]['messages'][-1]['content']
+    assert words in last[-1]['text'], last[-1]
+    return last
+
+def listening(answer='voice', secure=False):
+    mode['now'] = answer; sh(f'pm grant {PKG} android.permission.RECORD_AUDIO')
+    target(secure); tap_bubble(); bubble_is('listening')
+    until('open microphone', lambda: 'microphone works' in logs('FastlearnTest'), 30)
+
+def stop_listening():
+    tap_bubble(); bubble_is('off'); gone('answer'); mode['now'] = 'ok'
+    until('microphone released', lambda: 'ListenService' not in sh(f'dumpsys activity services {PKG}'))
+
+def t21_ask_out_loud():
+    listening(); print('  ', logs('FastlearnTest').strip().splitlines()[-1])
+    assert 'silenced: false' in logs('FastlearnTest'), 'Android silences the microphone'
+    denied = [l for l in adb('logcat', '-d').splitlines() if 'can not have' in l and 'microphone' in l and PKG in l]
+    assert not denied, denied
+    n = len(received); w, h = screen()
+    say('what does entropy mean'); content = heard_by_claude('what does entropy mean', n)
+    img = picture([b for b in content if b['type'] == 'image'][0]); img.save(OUT / 'voice-1-sent.png')
+    near(img.size, (w, h), 3 + max(w, h) * .01, 'size') if max(w, h) <= 2576 else None
+    foreign = sum(abs(img.getpixel((x, y))[2] - 128) > 25 for x in range(4, img.width - 4, 9) for y in range(int(img.height * .1), int(img.height * .92), 9))
+    assert foreign == 0, f'{foreign} foreign pixels in the picture'
+    l, t, r, b = window('answer'); time.sleep(1.5); shot('voice-2-answer'); assert t > h * .55, f'panel starts at {t} of {h}'
+    until('reading aloud', lambda: 'speak: That is all there is to it.' in logs('Fastlearn'))
+    spoken = logs('Fastlearn'); assert 'speak: Entropy counts' in spoken and 'ln W' not in spoken, spoken
+    assert 'text to speech ready: true' in spoken, 'the emulator has no voice'
+    focus = re.search(r'mCurrentFocus=.*', sh('dumpsys window'))[0]; assert 'TargetActivity' in focus, focus
+    still_there(); bubble_is('listening')
+    # A follow-up without touching anything; the panel is still open and must not be in the picture.
+    n = len(received); say('why is it called disorder'); content = heard_by_claude('why is it called disorder', n)
+    messages = received[-1]['messages']; assert [m['role'] for m in messages] == ['user', 'assistant', 'user'], messages
+    assert messages[0]['content'] == 'what does entropy mean' and messages[1]['content'].startswith('Entropy counts')
+    img = picture([b for b in content if b['type'] == 'image'][0])
+    foreign = sum(abs(img.getpixel((x, y))[2] - 128) > 25 for x in range(4, img.width - 4, 9) for y in range(int(img.height * .1), int(img.height * .92), 9))
+    assert foreign == 0, f'{foreign} foreign pixels in the second picture'
+    bubble_is('listening'); until('answer closes by itself', lambda: 'Fastlearn answer' not in windows(), 40)
+    stop_listening()
+
+def t22_interrupting():
+    listening('long'); n = len(received)
+    say('tell me everything'); heard_by_claude('tell me everything', n); bubble_is('speaking')
+    say('stop'); bubble_is('listening'); assert len(received) == n + 1, 'stop was sent to Claude'
+    # Its own voice, picked up by the microphone, is not a question.
+    say('tell me everything again'); heard_by_claude('everything again', n + 1); bubble_is('speaking')
+    say('a very long sentence that goes on and on'); time.sleep(5); assert len(received) == n + 2, 'it answered itself'
+    mode['now'] = 'voice'; say('wait what is that word'); heard_by_claude('wait what is that word', n + 2)
+    bubble_is('listening'); stop_listening()
+
+def t23_silence_and_noise():
+    listening('skip'); n = len(received); time.sleep(6); assert len(received) == n, 'something was sent in silence'
+    say(''); time.sleep(4); assert len(received) == n, 'a noise was sent'
+    say('dinner is ready'); heard_by_claude('dinner is ready', n); bubble_is('listening')
+    assert 'Fastlearn answer' not in windows() and 'speak:' not in logs('Fastlearn')
+    # A pause in the middle of a question.
+    mode['now'] = 'slow'; say('what does this'); until('first half', lambda: len(received) > n + 1); say('word mean')
+    until('whole question', lambda: 'what does this word mean' in json.dumps(received[-1]['messages'][-1])); bubble_is('speaking')
+    stop_listening()
+
+def t24_protected_while_listening():
+    listening(secure=True); n = len(received); say('what is this'); content = heard_by_claude('what is this', n)
+    assert not [b for b in content if b['type'] == 'image'], 'a protected screen was sent'
+    window('answer'); stop_listening()
+
+def t25_offline_while_listening():
+    listening(); sh('cmd connectivity airplane-mode enable'); time.sleep(3)
+    try: say('what is this'); problem('No internet connection'); until('said aloud', lambda: 'speak: No internet' in logs('Fastlearn'))
+    finally: sh('cmd connectivity airplane-mode disable'); time.sleep(5)
+    stop_listening()
+
+def t26_locking_ends_it():
+    listening(); sh('input keyevent 223'); gone('bubble')
+    until('microphone released', lambda: 'ListenService' not in sh(f'dumpsys activity services {PKG}'))
+    sh('input keyevent 224'); sh('wm dismiss-keyguard'); bubble_is('off')
+    for _ in range(3): tap_bubble()
+    tap_bubble(); bubble_is('off'); hold_bubble(); window('marking'); back(); gone('marking'); mode['now'] = 'ok'
 
 
 def release_check():
@@ -305,14 +407,14 @@ def main():
     sh(f'settings put secure enabled_accessibility_services {PKG}/{PKG}.OverlayService'); sh('settings put secure accessibility_enabled 1')
     window('bubble')
     failed = []
-    for name, test in sorted((k, v) for k, v in globals().items() if re.match(r't\d\d_', k)):
+    for name, test in sorted((k, v) for k, v in globals().items() if re.match(r't\d+_', k)):
         try: test(); print(f'PASS {name}', flush=True)
         except Exception as e:
             failed.append(name); print(f'FAIL {name}: {e}', flush=True); traceback.print_exc()
             try:
                 shot(f'FAILED-{name}'); (OUT / f'FAILED-{name}.xml').write_text(sh('cat /sdcard/ui.xml', check=False))
                 (OUT / f'FAILED-{name}.log').write_text(adb('logcat', '-d')[-600000:])
-                back(); service(True)
+                mode['now'] = 'ok'; back(); service(False); service(True)
             except Exception: pass
     crashes = adb('logcat', '-d', '-b', 'crash')
     if PKG in crashes: failed.append('crash'); print('FAIL crash\n' + crashes[-6000:])
