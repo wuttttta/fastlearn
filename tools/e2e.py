@@ -277,6 +277,15 @@ def t14_missing_key():
     target(); tap_bubble(); problem('Add your Claude API key'); time.sleep(1); shot('no-key'); back(); gone('answer')
 
 
+def release_check():
+    """The shrunk release build against the real API: a made-up key must be refused by Claude itself."""
+    open_setup(); tap_ui('API key'); time.sleep(1); sh('input text sk-ant-made-up'); time.sleep(1); hide_keyboard()
+    tap_ui('Save key'); ui('Claude did not accept'); print('PASS release: real API refused the made-up key')
+    service(True); sh('input keyevent 3'); time.sleep(1); tap_bubble(); problem('Add your Claude API key'); window('answer')
+    time.sleep(1); shot('release-no-key'); back(); gone('answer')
+    crashes = adb('logcat', '-d', '-b', 'crash'); assert PKG not in crashes, crashes[-6000:]
+    print('PASS release: bubble and panel')
+
 def main():
     server = ThreadingHTTPServer(('0.0.0.0', 8099), Api); threading.Thread(target=server.serve_forever, daemon=True).start()
     sh('settings put global window_animation_scale 0'); sh('settings put global transition_animation_scale 0')
@@ -296,4 +305,4 @@ def main():
     if PKG in crashes: failed.append('crash'); print('FAIL crash\n' + crashes[-6000:])
     print('RESULT', 'failed: ' + ', '.join(failed) if failed else 'all passed'); sys.exit(bool(failed))
 
-main()
+release_check() if sys.argv[2:] == ['release'] else main()
