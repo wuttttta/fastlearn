@@ -1,0 +1,300 @@
+package io.github.wuttttta.fastlearn
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+
+/**
+ * The answer, at the top or bottom of the screen. Drag its header to resize, swipe it towards the
+ * edge to close. The app underneath keeps working: touching it hands it the keyboard and Back.
+ */
+@SuppressLint("ViewConstructor")
+class Panel(
+    context: Context,
+    private val windows: WindowManager,
+    private val onClose: () -> Unit,
+) : OverlayRoot(context, onClose) {
+
+    private val params = overlayParams(
+        LayoutParams.MATCH_PARENT, 0,
+        LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            LayoutParams.FLAG_ALT_FOCUSABLE_IM or LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        "Fastlearn answer",
+    )
+    private val card = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val header = Header(context)
+    private val grip = View(context)
+    private val status = TextView(context)
+    private val close = TextView(context)
+    private val notice = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val noticeText = TextView(context)
+    private val noticeButton = TextView(context)
+    private val webHolder = FrameLayout(context)
+    private var web: WebView? = null
+    private var webReady = false
+
+    private var onTop = false
+    
+    /** Share of the screen height, once the user has resized it. */
+    private var fraction: Float? = null
+    private val pending = StringBuilder()
+    private var flushQueued = false
+    private val flush = Runnable {
+        flushQueued = false
+        if (webReady && pending.isNotEmpty()) {
+            js("panel.append(${JSONObject.quote(pending.toString())})")
+            pending.clear()
+        }
+    }
+
+    init {
+        val side = context.dpInt(18)
+        status.textSize = 14f
+        close.apply {
+            text = "✕"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            contentDescription = "Close"
+            setOnClickListener { onClose() }
+        }
+        header.apply {
+            addView(grip, FrameLayout.LayoutParams(context.dpInt(36), context.dpInt(4), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = context.dpInt(8) })
+            addView(status, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = side; marginEnd = context.dpInt(56); topMargin = context.dpInt(4) })
+            addView(close, FrameLayout.LayoutParams(context.dpInt(48), context.dpInt(48), Gravity.CENTER_VERTICAL or Gravity.END))
+        }
+        noticeText.textSize = 16f
+        noticeButton.apply {
+            textSize = 15f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            minHeight = context.dpInt(48)
+            setPadding(context.dpInt(22), 0, context.dpInt(22), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = context.dp(24f)
+                setColor(Palette.ACCENT)
+            }
+        }
+        notice.apply {
+            setPadding(side, context.dpInt(4), side, context.dpInt(12))
+            addView(noticeText)
+            addView(noticeButton, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = context.dpInt(12) })
+        }
+        card.addView(header, LinearLayout.LayoutParams(MATCH, context.dpInt(52)))
+        card.addView(notice, LinearLayout.LayoutParams(MATCH, WRAP))
+        card.addView(webHolder, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        card.clipToOutline = true
+        addView(card, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    /** Loads the page that renders answers. Takes a moment, so it is done while the user marks. */
+    fun prepare() {
+        if (web == null) web = createWeb()
+    }
+
+    /** Frees the page's memory. The next [prepare] or [open] brings it back. */
+    fun release() {
+        web?.let {
+            webHolder.removeView(it)
+            it.destroy()
+        }
+        web = null
+        webReady = false
+    }
+
+    fun open(atTop: Boolean) {
+        onTop = atTop
+        pending.clear()
+        prepare()
+        js("panel.clear()")
+        paint()
+        setNotice(null)
+        setStatus("Looking at it…")
+        setContentVisible(true)
+        setFocusable(true)
+        place()
+        addTo(windows, params)
+    }
+
+    fun hide() = removeFrom(windows)
+
+    fun setStatus(text: String) {
+        status.text = text
+    }
+
+    fun append(piece: String) {
+        pending.append(piece)
+        if (!flushQueued) {
+            flushQueued = true
+            postDelayed(flush, 40)
+        }
+    }
+
+    fun setNotice(text: String?, button: String? = null, onClick: () -> Unit = {}) {
+        notice.visibility = if (text == null) GONE else VISIBLE
+        noticeText.text = text
+        noticeButton.visibility = if (button == null) GONE else VISIBLE
+        noticeButton.text = button
+        noticeButton.setOnClickListener { onClick() }
+    }
+
+    /** After a rotation or a light/dark change. */
+    fun refresh() {
+        paint()
+        place()
+        if (onScreen) windows.updateViewLayout(this, params)
+    }
+
+    private fun place() {
+        params.gravity = if (onTop) Gravity.TOP else Gravity.BOTTOM
+        val bounds = windows.currentWindowMetrics.bounds
+        val usual = if (bounds.width() > bounds.height()) LANDSCAPE_FRACTION else PORTRAIT_FRACTION
+        params.height = (available() * (fraction ?: usual)).toInt()
+    }
+
+    private fun available(): Int {
+        val metrics = windows.currentWindowMetrics
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        return metrics.bounds.height() - bars.top - bars.bottom
+    }
+
+    private fun setFocusable(on: Boolean) {
+        val flag = LayoutParams.FLAG_NOT_FOCUSABLE
+        val flags = if (on) params.flags and flag.inv() else params.flags or flag
+        if (flags == params.flags) return
+        params.flags = flags
+        if (onScreen) windows.updateViewLayout(this, params)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_OUTSIDE -> {
+                setFocusable(false)
+                return true
+            }
+            MotionEvent.ACTION_DOWN -> setFocusable(true)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun paint() {
+        val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val r = context.dp(18f)
+        card.background = GradientDrawable().apply {
+            setColor(if (dark) 0xFF211F1D.toInt() else 0xFFFBF9F6.toInt())
+            setStroke(context.dpInt(1), if (dark) 0xFF47413B.toInt() else 0xFFDDD5CB.toInt())
+            cornerRadius = r
+        }
+        val text = if (dark) 0xFFECE7E1.toInt() else 0xFF24211E.toInt()
+        val soft = if (dark) 0xFFA79F96.toInt() else 0xFF6B645D.toInt()
+        status.setTextColor(soft)
+        close.setTextColor(soft)
+        noticeText.setTextColor(text)
+        grip.background = GradientDrawable().apply {
+            cornerRadius = context.dp(2f)
+            setColor(if (dark) 0xFF5A534C.toInt() else 0xFFCFC6BB.toInt())
+        }
+        js("panel.dark($dark)")
+    }
+
+    private fun js(code: String) {
+        if (webReady) web?.evaluateJavascript(code, null)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWeb() = WebView(context).apply {
+        setBackgroundColor(0)
+        settings.apply {
+            javaScriptEnabled = true
+            blockNetworkLoads = true // it only ever shows files from inside the app
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                webReady = true
+                paint()
+                flush.run()
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                release()
+                if (onScreen) onClose()
+                return true
+            }
+        }
+        webHolder.addView(this, FrameLayout.LayoutParams(MATCH, MATCH))
+        loadUrl("file:///android_asset/panel/panel.html")
+    }
+
+    /** The strip above the answer: drag to resize, fling or drag to the edge to close. */
+    private inner class Header(context: Context) : FrameLayout(context) {
+        private var velocity: VelocityTracker? = null
+        private var downY = 0f
+        private var startHeight = 0
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            // The window moves under the finger, so only raw screen coordinates are steady.
+            val steady = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    velocity = VelocityTracker.obtain()
+                    downY = event.rawY
+                    startHeight = params.height
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val moved = event.rawY - downY
+                    val height = startHeight + if (onTop) moved else -moved
+                    params.height = height.toInt().coerceIn(context.dpInt(52), available())
+                    windows.updateViewLayout(this@Panel, params)
+                }
+            }
+            velocity?.addMovement(steady)
+            steady.recycle()
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) release()
+            return true
+        }
+
+        private fun release() {
+            val speed = velocity?.run { computeCurrentVelocity(1000); yVelocity } ?: 0f
+            velocity?.recycle()
+            velocity = null
+            val towardsEdge = if (onTop) -speed else speed
+            val size = params.height.toFloat() / available()
+            if (towardsEdge > context.dp(900f) || size < CLOSE_FRACTION) {
+                this@Panel.post { onClose() } // not from inside this window's own touch event
+            } else {
+                fraction = size.coerceIn(MIN_FRACTION, 1f)
+                place()
+                windows.updateViewLayout(this@Panel, params)
+            }
+        }
+    }
+
+    private companion object {
+        const val MATCH = LayoutParams.MATCH_PARENT
+        const val WRAP = LayoutParams.WRAP_CONTENT
+        const val PORTRAIT_FRACTION = 0.45f
+        const val LANDSCAPE_FRACTION = 0.6f
+        const val MIN_FRACTION = 0.2f
+        const val CLOSE_FRACTION = 0.13f
+    }
+}

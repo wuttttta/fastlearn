@@ -1,0 +1,221 @@
+package io.github.wuttttta.fastlearn
+
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.security.advancedprotection.AdvancedProtectionManager
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
+
+/** Set-up: turn the service on, enter the key. Also shows how fast recent answers were. */
+class MainActivity : ComponentActivity() {
+
+    private lateinit var store: Store
+    private val claude = Claude()
+    private var hasKey by mutableStateOf(false)
+    private var bubbleOn by mutableStateOf(true)
+    private var advancedProtection by mutableStateOf(false)
+    private var timings by mutableStateOf(emptyList<Timing>())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Keeps the key being typed out of screenshots and the recent-apps picture.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
+        store = Store(this)
+        setContent {
+            val accent = Color(Palette.ACCENT)
+            val colors = if (isSystemInDarkTheme()) {
+                darkColorScheme(primary = Color(0xFFE8977A), onPrimary = Color(0xFF3B1608))
+            } else {
+                lightColorScheme(primary = accent)
+            }
+            MaterialTheme(colors) { Surface(Modifier.fillMaxSize()) { Screen() } }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hasKey = store.key.load() != null
+        bubbleOn = store.bubbleOn
+        timings = store.timings()
+        advancedProtection = Build.VERSION.SDK_INT >= 36 &&
+            getSystemService(AdvancedProtectionManager::class.java)?.isAdvancedProtectionEnabled == true
+    }
+
+    @Composable
+    private fun Screen() {
+        Column(
+            Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            Text("Fastlearn", style = MaterialTheme.typography.headlineMedium)
+            ServiceStep()
+            KeyStep()
+            if (AppState.serviceConnected) BubbleStep()
+            if (timings.isNotEmpty()) Speed()
+        }
+    }
+
+    @Composable
+    private fun Section(title: String, content: @Composable () -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+
+    @Composable
+    private fun ServiceStep() = Section("1. Turn on the bubble") {
+        if (AppState.serviceConnected) {
+            Text("The Fastlearn service is on.")
+            return@Section
+        }
+        if (advancedProtection) {
+            Text(
+                "Advanced Protection is on. With it, Android 17 allows only certified accessibility tools " +
+                    "(such as screen readers) to use this permission, so Fastlearn can't work. You would have to turn " +
+                    "Advanced Protection off, which also removes its other protections.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Text("Open Accessibility settings, tap \"Fastlearn bubble\" and turn it on.")
+        Button({ startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Accessibility settings") }
+        Text(
+            "If Android says \"Restricted setting\": open App info below, tap the three dots at the top right, " +
+                "choose \"Allow restricted settings\", then try again. The menu entry appears only after Android has refused once.",
+        )
+        TextButton({
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }) { Text("Open App info") }
+    }
+
+    @Composable
+    private fun KeyStep() = Section("2. Your Claude API key") {
+        var typed by remember { mutableStateOf("") }
+        var message by remember { mutableStateOf<String?>(null) }
+        var checking by remember { mutableStateOf(false) }
+
+        Text(
+            if (hasKey) {
+                "A key is saved on this phone, encrypted. To replace it, paste a new one."
+            } else {
+                "Create a key at platform.claude.com under API keys and paste it here. It is stored encrypted on this phone and sent only to the Claude API."
+            },
+        )
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it; message = null },
+            label = { Text("API key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "API key" },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = typed.isNotBlank() && !checking,
+                onClick = {
+                    val key = typed.trim()
+                    if (key.any { it !in '!'..'~' }) {
+                        message = "That doesn't look like a key: it contains spaces or special characters."
+                        return@Button
+                    }
+                    checking = true
+                    message = "Checking the key…"
+                    claude.checkKey(key) { problem ->
+                        runOnUiThread {
+                            checking = false
+                            // A key is kept unless Claude itself refused it: being offline says nothing about it.
+                            if (problem?.needsKey == true) {
+                                message = "Claude did not accept this key. Copy it again, in full."
+                            } else {
+                                store.key.save(key)
+                                hasKey = true
+                                typed = ""
+                                message = if (problem == null) "The key works and is saved." else "Saved, but not checked: ${problem.text}"
+                            }
+                        }
+                    }
+                },
+            ) { Text("Save key") }
+            if (hasKey) {
+                TextButton({ store.key.clear(); hasKey = false; message = "The key was removed." }) { Text("Remove key") }
+            }
+        }
+        message?.let { Text(it) }
+    }
+
+    @Composable
+    private fun BubbleStep() = Section("3. Use it") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Show the bubble", Modifier.weight(1f))
+            Switch(bubbleOn, { bubbleOn = it; store.bubbleOn = it })
+        }
+        Text("Tap the bubble in any app, then drag a box around the part you mean. Back closes it.")
+        TextButton({
+            getSystemService(StatusBarManager::class.java).requestAddTileService(
+                ComponentName(this, BubbleTile::class.java), getString(R.string.tile_label),
+                Icon.createWithResource(this, R.drawable.ic_mark), mainExecutor,
+            ) {}
+        }) { Text("Add the Quick Settings tile") }
+    }
+
+    @Composable
+    private fun Speed() = Section("Speed") {
+        Text("Your waiting time for each question, without the time you spent drawing the box.")
+        val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+        timings.forEach {
+            Column {
+                Text("${seconds(it.waited)} · ${it.network} · ${format.format(Date(it.at))}")
+                Text(
+                    "screenshot ${seconds(it.capture)}, preparing ${seconds(it.prepare)}, " +
+                        "Claude ${seconds(it.firstWord - it.prepare)}, ${it.kilobytes} KB sent",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}

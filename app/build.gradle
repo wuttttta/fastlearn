@@ -1,0 +1,85 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+// CI passes the key's path and password from repo secrets. Without them the release APK is unsigned.
+def keystorePath = System.getenv('SIGNING_KEYSTORE')
+
+android {
+    namespace 'io.github.wuttttta.fastlearn'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.wuttttta.fastlearn'
+        minSdk 34
+        targetSdk 36
+        // CI passes -PappVersionCode / -PappVersionName; local builds get a dev version.
+        versionCode((findProperty('appVersionCode') ?: '1') as int)
+        versionName(findProperty('appVersionName') ?: '0.0.0-dev')
+        buildConfigField 'String', 'API_BASE', '"https://api.anthropic.com"'
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storeType 'pkcs12'
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'fastlearn'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // The emulator test points the debug build at a fake API. Release builds can't be redirected.
+            buildConfigField 'String', 'API_BASE', "\"${findProperty('apiBase') ?: 'https://api.anthropic.com'}\""
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (keystorePath) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
+
+    dependenciesInfo {
+        includeInApk false
+        includeInBundle false
+    }
+
+    sourceSets {
+        main.kotlin.srcDirs += 'src/main/kotlin'
+        debug.kotlin.srcDirs += 'src/debug/kotlin'
+        test.kotlin.srcDirs += 'src/test/kotlin'
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.10.01')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+}

@@ -1,0 +1,13 @@
+*.iml
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+.DS_Store
+node_modules/
+# The signing key never goes in the repo (CI reads it from repo secrets).
+signing/
+*.p12
+*.jks
+*.keystore

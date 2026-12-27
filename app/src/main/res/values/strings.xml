@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fastlearn</string>
+    <string name="service_label">Fastlearn bubble</string>
+    <string name="service_summary">Explains the part of the screen you mark</string>
+    <string name="service_description">Shows a small bubble over other apps. When you tap it, Fastlearn takes one screenshot, you mark a part of it, and that picture is sent to the Claude API with your own key to get an explanation.\n\nIt takes a screenshot only when you tap the bubble. It does not read the text of your apps, does not see what you type, and does not tap or swipe for you.</string>
+    <string name="tile_label">Fastlearn</string>
+</resources>
