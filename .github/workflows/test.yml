@@ -58,11 +58,12 @@ jobs:
           python3 tools/e2e.py results 2>&1 | tee results/e2e.txt
 
       - name: Release build
-        # Signed with the debug key here; the real key is used only on main.
+        # Signed with a throwaway key here; the real key is used only on main.
         run: |
           set -o pipefail
           TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out release-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          keytool -genkeypair -keystore test.p12 -storepass android -alias test -keyalg RSA -dname CN=test
+          "$TOOLS/apksigner" sign --ks test.p12 --ks-pass pass:android --out release-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
           adb uninstall io.github.wuttttta.fastlearn
           adb logcat -b all -c || true
           adb install release-test.apk
