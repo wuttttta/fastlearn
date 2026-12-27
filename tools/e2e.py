@@ -124,8 +124,16 @@ def ask(name, box, size):
     assert len(images) == 2
     overview, detail = images
     overview.save(OUT / f'{name}-3-sent-overview.png'); detail.save(OUT / f'{name}-4-sent-detail.png')
-    near(detail.size, (x2 - x1, y2 - y1), 3, 'detail size')
+    # `input swipe` can lift up to a few percent early, so the end is taken from the picture itself.
+    # The start, the scale and the outline still have to be exact.
     dw, dh = detail.size
+    near((dw, dh), (x2 - x1, y2 - y1), max(4, .05 * max(x2 - x1, y2 - y1)), 'detail size')
+    x2, y2 = x1 + dw, y1 + dh
+    red = [(x, y) for x in range(overview.width) for y in range(overview.height)
+           if (lambda p: p[0] > 200 and p[1] < 70 and p[2] < 70)(overview.getpixel((x, y)))]
+    k = h / overview.height
+    outline = [f(p[i] for p in red) * k for f in (min, max) for i in (0, 1)]
+    near(outline, (x1, y1, x2, y2), 6 * k, 'outline')
     for fx, fy in ((0, 0), (1, 0), (0, 1), (1, 1), (.5, .5)):
         px = min(dw - 1, int(fx * dw)), min(dh - 1, int(fy * dh))
         near(detail.getpixel(px), colour(x1 + fx * (x2 - x1), y1 + fy * (y2 - y1), w, h), 5, f'detail at {fx},{fy}')
@@ -270,7 +278,10 @@ def t12_drag_is_remembered_and_survives_a_kill():
     assert window('bubble') == moved
 
 def t13_lock_screen():
-    target(); sh('input keyevent 223'); gone('bubble'); sh('input keyevent 224'); time.sleep(1); sh('wm dismiss-keyguard'); window('bubble')
+    target()
+    for pause in (0, 0.3, 1, 3, 0):
+        sh('input keyevent 223'); gone('bubble'); time.sleep(pause)
+        sh('input keyevent 224'); time.sleep(pause); sh('wm dismiss-keyguard'); window('bubble')
 
 def t14_missing_key():
     open_setup(); tap_ui('Remove key'); ui('The key was removed'); service(True)

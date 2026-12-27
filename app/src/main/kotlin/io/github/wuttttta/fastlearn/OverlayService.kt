@@ -14,6 +14,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
@@ -52,12 +53,25 @@ class OverlayService : AccessibilityService() {
 
     private val freePanel = Runnable { panel.release() }
 
+    /** Android doesn't announce every unlock, so while the screen is on and locked this looks again. */
+    private val checkLock = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (!ready || !locked) return
+            if (!keyguardLocked()) {
+                setLocked(false)
+            } else if (getSystemService(PowerManager::class.java).isInteractive) {
+                main.postDelayed(this, 1000)
+            }
+        }
+    }
+
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> setLocked(true)
                 Intent.ACTION_USER_PRESENT -> setLocked(false)
-                Intent.ACTION_SCREEN_ON -> if (!keyguardLocked()) setLocked(false)
+                Intent.ACTION_SCREEN_ON -> checkLock.run()
             }
         }
     }
@@ -88,6 +102,7 @@ class OverlayService : AccessibilityService() {
         store.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         AppState.serviceConnected = true
         updateBubble()
+        checkLock.run()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit // none are requested
