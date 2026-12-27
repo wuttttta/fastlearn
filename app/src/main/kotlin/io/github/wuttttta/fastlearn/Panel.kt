@@ -29,6 +29,8 @@ class Panel(
     context: Context,
     private val windows: WindowManager,
     private val onClose: () -> Unit,
+    /** Tells which screen rows the panel covers now, or null when it is closed. */
+    private val onMoved: (IntRange?) -> Unit,
 ) : OverlayRoot(context, onClose) {
 
     private val params = overlayParams(
@@ -99,6 +101,12 @@ class Panel(
         card.addView(notice, LinearLayout.LayoutParams(MATCH, WRAP))
         card.addView(webHolder, LinearLayout.LayoutParams(MATCH, 0, 1f))
         card.clipToOutline = true
+        // Where the window reaches under the navigation bar, the text stops above it.
+        val edge = context.dpInt(1)
+        setOnApplyWindowInsetsListener { _, insets ->
+            card.setPadding(edge, edge, edge, edge + insets.getInsets(WindowInsets.Type.navigationBars()).bottom)
+            insets
+        }
         addView(card, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
@@ -129,9 +137,13 @@ class Panel(
         takeKeys(true)
         place()
         addTo(windows, params)
+        reportPlace()
     }
 
-    fun hide() = removeFrom(windows)
+    fun hide() {
+        removeFrom(windows)
+        onMoved(null)
+    }
 
     fun setStatus(text: String) {
         status.text = text
@@ -157,7 +169,10 @@ class Panel(
     fun refresh() {
         paint()
         place()
-        if (onScreen) windows.updateViewLayout(this, params)
+        if (onScreen) {
+            windows.updateViewLayout(this, params)
+            reportPlace()
+        }
     }
 
     private fun place() {
@@ -165,6 +180,13 @@ class Panel(
         val bounds = windows.currentWindowMetrics.bounds
         val usual = if (bounds.width() > bounds.height()) LANDSCAPE_FRACTION else PORTRAIT_FRACTION
         params.height = (available() * (fraction ?: usual)).toInt()
+    }
+
+    private fun reportPlace() {
+        val metrics = windows.currentWindowMetrics
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        val bottom = metrics.bounds.height()
+        onMoved(if (onTop) 0..bars.top + params.height else bottom - bars.bottom - params.height..bottom)
     }
 
     private fun available(): Int {
@@ -260,7 +282,8 @@ class Panel(
                     downY = event.rawY
                     startHeight = params.height
                 }
-                MotionEvent.ACTION_MOVE -> {
+                // The last stretch of a quick swipe can arrive only with the finger lifting.
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                     val moved = event.rawY - downY
                     val height = startHeight + if (onTop) moved else -moved
                     params.height = height.toInt().coerceIn(context.dpInt(52), available())
@@ -283,8 +306,7 @@ class Panel(
                 this@Panel.post { onClose() } // not from inside this window's own touch event
             } else {
                 fraction = size.coerceIn(MIN_FRACTION, 1f)
-                place()
-                windows.updateViewLayout(this@Panel, params)
+                refresh()
             }
         }
     }

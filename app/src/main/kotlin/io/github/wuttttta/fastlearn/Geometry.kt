@@ -96,3 +96,12 @@ fun isAllBlack(pixels: Sequence<IntArray>): Boolean {
     }
     return total > 0 && lit <= total / 1000
 }
+
+/** Moves something of [size] resting at [y] just outside [taken], on the side with room, within [top] and [bottom]. */
+fun clearOf(taken: IntRange?, y: Int, size: Int, top: Int, bottom: Int): Int {
+    if (taken == null || y + size <= taken.first || y > taken.last) return y
+    val above = taken.first - top
+    val below = bottom - taken.last - 1
+    val moved = if (above > below) taken.first - size else taken.last + 1
+    return moved.coerceIn(top, bottom - size)
+}

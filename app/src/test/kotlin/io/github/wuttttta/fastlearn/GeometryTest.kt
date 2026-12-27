@@ -56,6 +56,15 @@ class GeometryTest {
     }
 
     @Test
+    fun `the bubble rests outside the panel`() {
+        assertEquals("no panel", 800, clearOf(null, 800, 100, 0, 2000))
+        assertEquals("not touched", 1200, clearOf(0..1000, 1200, 100, 0, 2000))
+        assertEquals("below a top panel", 1001, clearOf(0..1000, 800, 100, 0, 2000))
+        assertEquals("above a bottom panel", 900, clearOf(1000..2000, 950, 100, 0, 2000))
+        assertEquals("no room: stays on screen", 1900, clearOf(0..1990, 800, 100, 0, 2000))
+    }
+
+    @Test
     fun `only pure black counts as blocked`() {
         val black = 0xFF000000.toInt()
         assertTrue(isAllBlack(sequenceOf(IntArray(1000) { black }, IntArray(1000) { black })))

@@ -174,7 +174,11 @@ def t01_setup():
             tap_ui('API key'); sh('input keyevent 123'); sh('input keyevent ' + ' '.join(['67'] * 20)); hide_keyboard()
     service(True)
     assert 'sk-ant' not in sh(f'run-as {PKG} cat shared_prefs/fastlearn.xml'), 'key stored in the clear'
-    assert 'sk-ant' not in adb('logcat', '-d'), 'key in the log'
+    # Other processes may log this test's own typing; the app itself must not.
+    lines = [l for l in adb('logcat', '-d').splitlines() if 'sk-ant' in l]
+    print('log lines with the typed text:', *[l[:200] for l in lines[:5]], sep='\n  ')
+    pid = sh(f'pidof {PKG}').strip()
+    assert not [l for l in lines if l.split()[2] == pid or PKG in l or 'Fastlearn' in l], 'the app logged the key'
 
 def t02_portrait_top_mark():
     target(); size = screen(); w, h = size

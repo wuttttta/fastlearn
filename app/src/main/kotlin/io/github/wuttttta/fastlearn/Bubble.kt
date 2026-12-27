@@ -31,6 +31,13 @@ class Bubble(
         "Fastlearn bubble",
     ).coverWholeScreen().apply { gravity = Gravity.TOP or Gravity.LEFT }
 
+    /** Screen rows taken by the answer panel. The bubble rests outside them so it stays reachable. */
+    var keepOut: IntRange? = null
+        set(rows) {
+            field = rows
+            settle()
+        }
+
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -67,7 +74,7 @@ class Bubble(
     fun settle() {
         val area = safeArea()
         params.x = if (store.bubbleOnRight) area.right - size else area.left
-        params.y = area.top + ((area.height() - size) * store.bubbleHeight).toInt()
+        params.y = clearOf(keepOut, area.top + ((area.height() - size) * store.bubbleHeight).toInt(), size, area.top, area.bottom)
         if (onScreen) windows.updateViewLayout(this, params)
     }
 
