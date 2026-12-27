@@ -20,6 +20,9 @@ received, mode, before = [], {'now': 'ok'}, {}
 class Api(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
+    def handle(self):
+        try: super().handle()
+        except (BrokenPipeError, ConnectionResetError): pass # the app cancels answers it no longer needs
 
     def reply(self, code, body, headers=()):
         data = json.dumps(body).encode()
@@ -294,7 +297,9 @@ def t13_lock_screen():
         sh('input keyevent 224'); time.sleep(pause); sh('wm dismiss-keyguard'); window('bubble')
 
 def t99_missing_key():
-    open_setup(); tap_ui('Remove key'); ui('The key was removed'); service(True)
+    open_setup()
+    # The Speed list has made the page longer, so scroll back up to the key.
+    w, h = screen(); sh(f'input swipe {w // 2} {int(h * .3)} {w // 2} {int(h * .7)} 1000'); time.sleep(1); tap_ui('Remove key'); ui('The key was removed'); service(True)
     target(); tap_bubble(); problem('Add your Claude API key'); time.sleep(1); shot('no-key'); back(); gone('answer')
 
 
@@ -390,6 +395,12 @@ def t26_locking_ends_it():
     sh('input keyevent 224'); sh('wm dismiss-keyguard'); bubble_is('off')
     for _ in range(3): tap_bubble()
     tap_bubble(); bubble_is('off'); hold_bubble(); window('marking'); back(); gone('marking'); mode['now'] = 'ok'
+
+def t27_failing_recognition_is_reported():
+    listening(); n = len(received)
+    for i in range(3):
+        assert 'keeps failing' not in logs('Fastlearn'); say('error'); time.sleep(4)
+    problem('keeps failing (error 4)'); bubble_is('off'); assert len(received) == n; back(); gone('answer'); mode['now'] = 'ok'
 
 
 def release_check():

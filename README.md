@@ -106,6 +106,7 @@ without a question.
 | The part you marked came out completely black | Usually a protected video inside a normal app. Nothing was sent. |
 | Fastlearn can't use the microphone | Check its microphone permission, and **Microphone access** in Quick Settings. |
 | This phone can't turn speech into text by itself | Only marking a part of the screen works on this phone. |
+| The phone's speech recognition keeps failing | Tap the bubble to try again. If it keeps happening, the error number shows why. |
 | No internet connection | The question was not sent. **Try again** sends it without marking again. |
 | The API key was not accepted | Enter the key again in Fastlearn. |
 | No credit left | Add credit at https://platform.claude.com under Billing. |

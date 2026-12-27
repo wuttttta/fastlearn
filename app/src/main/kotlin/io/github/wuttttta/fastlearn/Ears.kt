@@ -91,6 +91,7 @@ class Ears(private val context: Context, private val listener: Listener) {
     private var recognizer: SpeechRecognizer? = null
     private var current: Utterance? = null
     private val waiting = ArrayDeque<Utterance>()
+    private var failures = 0
 
     /** Set to a new object for every start, so an old microphone thread knows it is over. */
     @Volatile private var running: Any? = null
@@ -101,6 +102,7 @@ class Ears(private val context: Context, private val listener: Listener) {
         if (running != null) return
         val run = Any()
         running = run
+        failures = 0
         thread(name = "ears") { listen(run) }
     }
 
@@ -236,6 +238,7 @@ class Ears(private val context: Context, private val listener: Listener) {
         override fun onPartialResults(partialResults: Bundle?) {
             val text = text(partialResults)
             if (!live || text.isBlank()) return
+            failures = 0
             utterance.partial = text
             listener.onWords(utterance.text)
         }
@@ -268,7 +271,7 @@ class Ears(private val context: Context, private val listener: Listener) {
                     // It can fail when its process was stopped. A new one starts it again.
                     recognizer?.destroy()
                     recognizer = null
-                    finish(utterance)
+                    if (++failures < TOLERATED_FAILURES) finish(utterance) else listener.onTrouble(failing(error))
                 }
             }
         }
@@ -285,8 +288,11 @@ class Ears(private val context: Context, private val listener: Listener) {
         const val TAG = "Fastlearn"
         const val LEAD_IN_FRAMES = 30
         const val PATIENCE_MS = 5000L
+        const val TOLERATED_FAILURES = 3
         val END = ByteArray(0)
         val NO_MIC = Problem("Fastlearn can't use the microphone. Check its microphone permission, and that the microphone isn't switched off in Quick Settings.")
+
+        fun failing(error: Int) = Problem("The phone's speech recognition keeps failing (error $error), so Fastlearn stopped listening.")
 
         fun noLanguage(error: Int): Problem {
             val language = Locale.getDefault().displayLanguage

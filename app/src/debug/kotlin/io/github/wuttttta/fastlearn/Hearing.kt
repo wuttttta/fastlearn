@@ -60,7 +60,7 @@ class FakeRecognition : RecognitionService() {
                     val n = audio.read(chunk)
                     if (n < 0) break
                     bytes += n
-                    if (!partial && bytes > 24_000 && TestSpeech.words.isNotEmpty()) {
+                    if (!partial && bytes > 24_000 && TestSpeech.words.isNotEmpty() && TestSpeech.words != "error") {
                         partial = true
                         callback.partialResults(result(TestSpeech.words.split(' ').take(4).joinToString(" ")))
                     }
@@ -69,6 +69,8 @@ class FakeRecognition : RecognitionService() {
             Log.i("FastlearnTest", "recogniser got $bytes bytes")
             if (TestSpeech.words.isEmpty()) {
                 callback.error(SpeechRecognizer.ERROR_NO_MATCH)
+            } else if (TestSpeech.words == "error") {
+                callback.error(SpeechRecognizer.ERROR_SERVER)
             } else {
                 callback.segmentResults(result(TestSpeech.words))
                 callback.endOfSegmentedSession()
