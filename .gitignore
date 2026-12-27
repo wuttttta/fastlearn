@@ -11,3 +11,4 @@ signing/
 *.p12
 *.jks
 *.keystore
+*.apk
