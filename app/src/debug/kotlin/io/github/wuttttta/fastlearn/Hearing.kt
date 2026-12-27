@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -11,6 +12,7 @@ import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import java.io.File
 import kotlin.concurrent.thread
 
 /** Test version: the real microphone is opened, but the words come from the test. */
@@ -43,6 +45,14 @@ class TestSpeech : BroadcastReceiver() {
     companion object {
         @Volatile var words = ""
         @Volatile var talkingUntil = 0L
+    }
+}
+
+/** Adds files/<name> to the chosen subject, as if it had been picked. Android's file picker is hard to drive in a test. */
+class TestImport : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val store = Store(context)
+        Import.start(context, store.subjects, store.subject!!, Uri.fromFile(File(context.filesDir, intent.getStringExtra("name")!!)))
     }
 }
 

@@ -8,11 +8,13 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
@@ -24,6 +26,14 @@ import javax.crypto.spec.GCMParameterSpec
 /** Live state shared between the service and the app's screen; both run in the same process. */
 object AppState {
     var serviceConnected by mutableStateOf(false)
+
+    /** Goes up whenever a subject changes, so the app's screen shows it. */
+    var subjectsVersion by mutableIntStateOf(0)
+        private set
+
+    fun subjectsChanged() {
+        subjectsVersion++
+    }
 
     /** Ends the hands-free session, if there is one. Set by the service. */
     var endSession: (() -> Unit)? = null
@@ -110,6 +120,12 @@ data class Timing(val at: Long, val network: String, val capture: Long, val prep
 class Store(context: Context) {
     val prefs: SharedPreferences = context.getSharedPreferences("fastlearn", Context.MODE_PRIVATE)
     val key = KeyBox(prefs)
+    val subjects = Subjects(File(context.filesDir, "subjects"))
+
+    /** The subject that questions are about; null for none. */
+    var subject: String?
+        get() = prefs.getString("subject", null)
+        set(id) = prefs.edit().putString("subject", id).apply()
 
     var bubbleOn: Boolean
         get() = prefs.getBoolean(BUBBLE_ON, true)

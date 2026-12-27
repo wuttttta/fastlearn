@@ -20,6 +20,8 @@ class Session(
     private val panel: Panel,
     private val background: Executor,
     private val host: Host,
+    /** The subject as it is when the session starts; null for none. */
+    val learning: Learning?,
 ) : Ears.Listener {
 
     interface Host {
@@ -69,6 +71,10 @@ class Session(
     fun listen() {
         if (!open) return
         claude.warmUp()
+        if (learning != null) {
+            val key = store.key.load()
+            background.execute { if (key != null) claude.readAhead(key, Claude.readAheadBody(language(), learning)) }
+        }
         ears.start()
         stayAwake()
         showState()
@@ -105,8 +111,8 @@ class Session(
 
     // ---- listening ----
 
-    override fun onWords(soFar: String) {
-        if (isEcho(soFar, speaker.recentWords)) return
+    override fun onWords(soFar: String, startedAt: Long) {
+        if (isEcho(soFar, speaker.wordsDuring(startedAt))) return
         if (speaker.isSpeaking && (isStop(soFar) || soFar.trim().contains(' '))) cut()
         if (look == null) {
             look = photograph()
@@ -116,13 +122,13 @@ class Session(
         showState()
     }
 
-    override fun onUtterance(text: String, spokeUntil: Long) {
+    override fun onUtterance(text: String, startedAt: Long, spokeUntil: Long) {
         val seen = look
         look = null
         hearing = false
         if (BuildConfig.DEBUG) Log.i(TAG, "heard: $text")
         when {
-            text.isBlank() || isEcho(text, speaker.recentWords) -> Unit
+            text.isBlank() || isEcho(text, speaker.wordsDuring(startedAt)) -> Unit
             isStop(text) -> cut()
             else -> {
                 stayAwake()
@@ -155,10 +161,10 @@ class Session(
         val now = Answer(question)
         answer = now
         showState()
-        val language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH)
+        val language = language()
         val earlier = talk.messages()
         background.execute {
-            val body = Claude.spokenBody(language, earlier, question, picture)
+            val body = Claude.spokenBody(language, earlier, question, picture, learning)
             main.post { if (open && answer === now) send(now, key, body, picture, spokeUntil) }
         }
     }
@@ -199,7 +205,7 @@ class Session(
                     now.filter.skipped -> if (BuildConfig.DEBUG) Log.i(TAG, "not meant for Claude")
                     now.text.isEmpty() -> fail(Problem(note ?: "Claude sent an empty answer."), retry)
                     else -> {
-                        talk.add(now.question, now.text.toString())
+                        keep(now)
                         note?.let { panel.setNotice(it) }
                         now.sentences.end().forEach(speaker::say)
                         speaker.end()
@@ -248,7 +254,13 @@ class Session(
         if (wasSpeaking) onReadAloud()
     }
 
-    private fun keep(answer: Answer) = talk.add(answer.question, answer.text.toString())
+    private fun keep(answer: Answer) {
+        val text = answer.text.toString()
+        talk.add(answer.question, text)
+        if (learning != null) store.subjects.remember(learning.id, answer.question, text)
+    }
+
+    private fun language() = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH)
 
     companion object {
         private const val TAG = "Fastlearn"

@@ -26,7 +26,7 @@ class ListenService : Service() {
         val stop = PendingIntent.getService(this, 0, Intent(this, ListenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mark)
-            .setContentTitle("Fastlearn is listening")
+            .setContentTitle(listOfNotNull("Fastlearn is listening", subject).joinToString(" · "))
             .setContentText("Just ask about what's on your screen.")
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_mark), "Stop", stop).build())
             .setOngoing(true)
@@ -45,9 +45,11 @@ class ListenService : Service() {
         private const val STOP = "stop"
 
         private var whenUp: (() -> Unit)? = null
+        private var subject: String? = null
 
         /** Calls [then] once Android lets the app use the microphone in the background. */
-        fun start(context: Context, then: () -> Unit) {
+        fun start(context: Context, about: String?, then: () -> Unit) {
+            subject = about
             whenUp = then
             context.startForegroundService(Intent(context, ListenService::class.java))
         }

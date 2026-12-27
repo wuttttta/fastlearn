@@ -71,15 +71,16 @@ class Ears(private val context: Context, private val listener: Listener) {
 
     interface Listener {
         /** Someone is saying something; [soFar] is what has been understood up to now. */
-        fun onWords(soFar: String)
-        /** They stopped. [text] is empty if it wasn't speech. [spokeUntil] is when the voice ended. */
-        fun onUtterance(text: String, spokeUntil: Long)
+        fun onWords(soFar: String, startedAt: Long)
+        /** They stopped. [text] is empty if it wasn't speech. The times are when the voice began and ended. */
+        fun onUtterance(text: String, startedAt: Long, spokeUntil: Long)
         fun onTrouble(problem: Problem)
     }
 
     /** One stretch of sound. An empty array in [audio] marks its end. */
     private class Utterance {
         val audio = LinkedBlockingQueue<ByteArray>()
+        val startedAt = SystemClock.elapsedRealtime() - SpeechGate.NOTICED_AFTER_MS
         @Volatile var spokeUntil = 0L
         var understood = ""
         var partial = ""
@@ -225,7 +226,7 @@ class Ears(private val context: Context, private val listener: Listener) {
         current = null
         close(utterance)
         val until = utterance.spokeUntil.takeIf { it > 0 } ?: SystemClock.elapsedRealtime()
-        listener.onUtterance(utterance.text, until)
+        listener.onUtterance(utterance.text, utterance.startedAt, until)
         if (isListening) next()
     }
 
@@ -240,7 +241,7 @@ class Ears(private val context: Context, private val listener: Listener) {
             if (!live || text.isBlank()) return
             failures = 0
             utterance.partial = text
-            listener.onWords(utterance.text)
+            listener.onWords(utterance.text, utterance.startedAt)
         }
 
         override fun onSegmentResults(segmentResults: Bundle) {

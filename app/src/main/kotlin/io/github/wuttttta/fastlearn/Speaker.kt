@@ -36,8 +36,8 @@ class Speaker(context: Context, private val onFinished: () -> Unit) {
     var isSpeaking = false
         private set
 
-    /** What has just been read, including a little while afterwards: sound takes time to be recognised. */
-    val recentWords get() = if (isSpeaking || SystemClock.elapsedRealtime() - endedAt < ECHO_MS) said.toString() else ""
+    /** What was being read when a sound began: only that can be an echo. An answer given afterwards never is. */
+    fun wordsDuring(soundBegan: Long) = if (isSpeaking || soundBegan < endedAt + ECHO_MS) said.toString() else ""
 
     private val tts = TextToSpeech(context) { status -> main.post { onReady(status == TextToSpeech.SUCCESS) } }
 
@@ -134,6 +134,6 @@ class Speaker(context: Context, private val onFinished: () -> Unit) {
 
     private companion object {
         const val TAG = "Fastlearn"
-        const val ECHO_MS = 2500
+        const val ECHO_MS = 200
     }
 }

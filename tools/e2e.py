@@ -14,7 +14,9 @@ OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 ANSWER = ('**This is the marked part.** It shows how two colours mix.\n\n$$\nx = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}\n$$\n\n'
           '- Red grows with $x$\n- Green grows with $y$\n\n```python\nprint("hello")\n```\n\nWant to go deeper on mixing?')
 SPOKEN = ['Entropy counts the ways things can be arranged. ', 'More ways means more disorder.\n\n$$\nS = k \\ln W\n$$\n\n', 'That is all there is to it.']
-received, mode, before = [], {'now': 'ok'}, {}
+received, mode, before = [], {'now': 'ok', 'notes': 'ok'}, {}
+read_ahead, note_requests = [], []
+NOTES = 'Still difficult: why ATP is needed.'
 
 
 class Api(BaseHTTPRequestHandler):
@@ -39,7 +41,14 @@ class Api(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['content-length'])))
-        received.append(body)
+        system = body.get('system'); system = system if isinstance(system, str) else system[0]['text']
+        if body['max_tokens'] == 0:
+            read_ahead.append(body); return self.reply(200, {'type': 'message', 'content': [], 'stop_reason': 'max_tokens'})
+        taking_notes = system.startswith('You keep the learning notes')
+        if taking_notes:
+            note_requests.append(body)
+            if mode['notes'] == 'fail': return self.reply(529, {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'x'}})
+        else: received.append(body)
         if mode['now'] == 'limit':
             return self.reply(429, {'type': 'error', 'error': {'type': 'rate_limit_error', 'message': 'x'}}, [('retry-after', '7')])
         self.send_response(200)
@@ -47,6 +56,7 @@ class Api(BaseHTTPRequestHandler):
         def event(o): self.wfile.write(f"event: {o['type']}\ndata: {json.dumps(o)}\n\n".encode()); self.wfile.flush()
         event({'type': 'message_start', 'message': {}})
         answer = {'voice': ''.join(SPOKEN), 'long': 'This is a very long sentence that goes on and on about nothing at all. ' * 20, 'skip': '[skip]'}.get(mode['now'], ANSWER)
+        if taking_notes: answer = NOTES
         if mode['now'] == 'slow': time.sleep(4)
         for i in range(0, len(answer), 9):
             event({'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': answer[i:i + 9]}})
@@ -323,6 +333,57 @@ def t28_shrinking_the_text():
     say('and what is this'); l, t, r, b = window('answer'); assert (b - t) / dp < 70
     tap((l + r) / 3, t + 26 * dp); until('text is back', lambda: height() > 150); time.sleep(1); shot('voice-4-text-back')
     say('and what about that one'); time.sleep(4); assert height() > 150; stop_listening()
+
+def pdf(pages):
+    """A small but valid PDF with one line of text after another on each page."""
+    objects = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Count %d/Kids[%s]>>' % (len(pages), b' '.join(b'%d 0 R' % (4 + 2 * i) for i in range(len(pages)))),
+               b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
+    for i, lines in enumerate(pages):
+        text = b'BT /F1 9 Tf 12 TL 40 760 Td ' + b' '.join(b"(%s) Tj T*" % l.encode() for l in lines) + b' ET'
+        objects += [b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents %d 0 R>>' % (5 + 2 * i),
+                    b'<</Length %d>>stream\n%s\nendstream' % (len(text), text)]
+    out, places = b'%PDF-1.4\n', []
+    for i, o in enumerate(objects): places.append(len(out)); out += b'%d 0 obj%s endobj\n' % (i + 1, o)
+    start = len(out); out += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objects) + 1) + b''.join(b'%010d 00000 n \n' % p for p in places)
+    return out + b'trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF' % (len(objects) + 1, start)
+
+def add_file(name, data):
+    subprocess.run(['adb', 'shell', f"run-as {PKG} sh -c 'cat > files/{name}'"], input=data, check=True, timeout=60)
+    sh(f'am broadcast -n {PKG}/.TestImport --es name {name}')
+
+def write(field, text): tap_ui(field); time.sleep(1); sh(f"input text '{text.replace(' ', '%s')}'"); time.sleep(1); hide_keyboard()
+
+def t29_subject_with_material_and_memory():
+    open_setup(); scroll_to('New subject'); shot('subject-1-chooser'); tap_ui('New subject'); write('Subject name', 'Biology'); tap_ui('Save'); ui('About you')
+    write('About you', 'exam in May'); scroll_to('Paste text'); tap_ui('Paste text'); write('Title', 'Week 1'); write('Text', 'Osmosis is water moving'); tap_ui('Add'); ui('Week 1')
+    add_file('lecture.pdf', pdf([['Diffusion needs no energy', 'Second line'], ['Active transport uses ATP']])); ui('lecture.pdf')
+    add_file('book.pdf', pdf([[f'Page {p} line {l} ' + 'words ' * 12 for l in range(40)] for p in range(1, 151)]))
+    ui('Which pages?'); shot('subject-2-too-long'); tap_ui('Add'); ui('book.pdf, pages 1'); scroll_to('Your material'); shot('subject-3-page')
+    add_file('photo.jpg', b'\xff\xd8\xff\xe0\x00\x10JFIF'); scroll_to('Fastlearn can read PDF, Word')
+    service(True); mode['notes'] = 'fail'; heads = len(read_ahead); takes = len(note_requests)
+    listening(); until('reading ahead', lambda: len(read_ahead) > heads); n = len(received)
+    say('what is this'); heard_by_claude('what is this', n); system = received[-1]['system']
+    assert system == read_ahead[-1]['system'], 'what was read ahead is not what is asked with'
+    material = system[1]['text']
+    for wanted in ('Osmosis is water moving', '[page 2]', 'Active transport uses ATP', 'Diffusion needs no energy', 'Page 1 line 0'): assert wanted in material, f'{wanted} is missing: {material[:600]}'
+    assert len(material) < 245000 and 'exam in May' in system[2]['text'] and 'first session' in system[2]['text']
+    bubble_is('listening')
+    # Said after Claude has finished, the same words are an answer and not an echo.
+    say('that is all there is to it'); heard_by_claude('that is all there is to it', n + 1); bubble_is('listening'); stop_listening()
+    # Claude can't be reached for the notes at first. Nothing may be lost.
+    until('notes asked for', lambda: len(note_requests) > takes); until('failure noticed', lambda: 'notes: ' in logs('Fastlearn')); mode['notes'] = 'ok'
+    listening(); n = len(received); say('and why ATP'); heard_by_claude('and why ATP', n); bubble_is('listening'); takes = len(note_requests); stop_listening()
+    until('notes asked for again', lambda: len(note_requests) > takes); record = note_requests[-1]['messages'][0]['content'][0]['text']
+    assert all(f'Learner: {q}' in record for q in ('what is this', 'that is all there is to it', 'and why ATP')), record
+    until('notes written', lambda: 'notes: updated' in logs('Fastlearn'))
+    listening(); n = len(received); say('what now'); heard_by_claude('what now', n)
+    assert NOTES in received[-1]['system'][2]['text'] and received[-1]['system'][1] == system[1], 'the notes were not used'
+    bubble_is('listening'); stop_listening(); until('notes written', lambda: 'notes: updated' in logs('Fastlearn'))
+    open_setup(); scroll_to('Biology'); tap_ui('Details'); scroll_to('Still difficult'); shot('subject-4-notes')
+    # Without a subject nothing extra is sent and nothing is remembered.
+    back(); scroll_to('No subject'); tap_ui('No subject'); service(True); takes = len(note_requests)
+    listening(); n = len(received); say('just a question'); heard_by_claude('just a question', n); assert isinstance(received[-1]['system'], str)
+    bubble_is('listening'); stop_listening(); time.sleep(3); assert len(note_requests) == takes
 
 def t98_unreadable_key():
     """A key the Keystore can't open is reported as that, and is neither deleted nor replaced."""

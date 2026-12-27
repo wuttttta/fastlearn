@@ -38,8 +38,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,8 +76,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Keeps the key being typed out of screenshots and the recent-apps picture.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Keeps the key being typed out of screenshots and the recent-apps picture. The emulator test needs its pictures.
+        if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         store = Store(this)
         setContent {
@@ -102,15 +104,27 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Screen() {
+        var subject by rememberSaveable { mutableStateOf<String?>(null) }
+        // Its own scroll position for each page.
+        val scroll = key(subject) { rememberScrollState() }
         Column(
-            Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.safeDrawingPadding().verticalScroll(scroll).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
+            subject?.let { id ->
+                SubjectPage(store, claude, id) { subject = null }
+                return@Column
+            }
             Text("Fastlearn", style = MaterialTheme.typography.headlineMedium)
+            val setUp = AppState.serviceConnected && hasKey && hasMic
+            val subjects = @Composable { Section("What you're learning") { SubjectChooser(store) { subject = it } } }
+            // Once everything is set up, this is what the page is opened for.
+            if (setUp) subjects()
             ServiceStep()
             KeyStep()
             MicStep()
             if (AppState.serviceConnected) BubbleStep()
+            if (!setUp) subjects()
             if (timings.isNotEmpty()) Speed()
         }
     }

@@ -88,6 +88,23 @@ Claude should notice that it isn't meant and stay silent, but that speech is sti
 The screen stays on while it is listening. Listening ends when you lock the phone, and after 30 minutes
 without a question.
 
+### Subjects: your own material, and a memory
+
+Optional. In Fastlearn, under **What you're learning**, tap **New subject**, for example "Organic
+chemistry". Then you can:
+
+- **Tell Claude about yourself:** your level, your goal, the exam date, how you like things explained.
+- **Add your material:** PDF, Word (.docx) and text files, or pasted text. There is room for about 80 full
+  pages for each subject. For a longer PDF, such as a textbook, you choose the pages you are working on.
+  PDFs that are only scanned pictures can't be read.
+- **Let it remember:** after each session Claude updates its **learning notes**: what you understand, what
+  is still difficult, and how to explain things to you. It reads them before the next session. You can
+  read, correct or undo them on the subject's page.
+- **Be tested:** say *"quiz me on what I found difficult"* and just answer out loud.
+
+The subject that is selected when you tap the bubble is the one Claude uses. With **No subject**, nothing is
+remembered after the session. Everything is stored only on this phone: uninstalling Fastlearn deletes it.
+
 ### Without talking
 
 - **Hold the bubble.** The screen freezes and dims.
@@ -132,6 +149,10 @@ both as the same black picture.
 - Pictures stay in memory and are never saved on the phone. They go only to the Claude API.
 - A spoken question sends the **whole screen**. A marked part is sent with a smaller view of the whole
   screen, for context. Whatever else is on the screen at that moment is therefore sent too.
+- With a subject selected, its material, your description and the learning notes are sent with every
+  question. The text of your questions and answers is kept on the phone until it is in the notes, and is
+  sent once more to write them. Pictures of the screen are not kept. The API holds the material ready for
+  an hour, so that it doesn't have to read all of it again for each question.
 - The API key is encrypted with a key held by the Android Keystore. It is not in backups or logs.
 - No analytics. The **Speed** list in the app is kept on the phone and holds only times, sizes and
   "Wi-Fi" or "mobile data".

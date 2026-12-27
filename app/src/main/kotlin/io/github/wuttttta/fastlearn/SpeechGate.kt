@@ -54,6 +54,9 @@ class SpeechGate {
         const val FRAME_MS = 20
         const val FRAME = SAMPLE_RATE / 1000 * FRAME_MS
 
+        /** Speech has gone on for about this long when the gate opens. */
+        const val NOTICED_AFTER_MS = 160L
+
         private const val QUIETEST_SPEECH = 180f
         private const val ABOVE_NOISE = 3f
         private const val START_WINDOW = 12

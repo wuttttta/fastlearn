@@ -48,6 +48,7 @@ class OverlayService : AccessibilityService(), Session.Host {
     private var locked = false
     private var marker: Marker? = null
     private var session: Session? = null
+    private lateinit var notetaker: Notetaker
 
     /** Goes up with every new question, so late results of an abandoned one are dropped. */
     private var turn = 0
@@ -94,6 +95,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         overlayContext = createWindowContext(display, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
         windows = overlayContext.getSystemService(WindowManager::class.java)
         store = Store(this)
+        notetaker = Notetaker(store.subjects, store, claude)
         bubble = Bubble(overlayContext, windows, store, ::onBubbleTap, ::onBubbleHold)
         panel = Panel(overlayContext, windows, store, ::closePanel, onMoved = { bubble.keepOut = it })
         ready = true
@@ -199,9 +201,10 @@ class OverlayService : AccessibilityService(), Session.Host {
         panel.hide()
         panel.prepare()
         main.removeCallbacks(freePanel)
-        val started = Session(this, store, claude, panel, background, this)
+        val learning = store.subject?.let(store.subjects::learning)
+        val started = Session(this, store, claude, panel, background, this, learning)
         session = started
-        ListenService.start(this) { if (session === started) started.listen() }
+        ListenService.start(this, learning?.name) { if (session === started) started.listen() }
     }
 
     private fun endSession() {
@@ -211,6 +214,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         ListenService.stop(this)
         bubble.state = Bubble.State.OFF
         closePanel()
+        ending.learning?.let { notetaker.update(it.id) }
     }
 
     // What the session needs from here:
@@ -366,7 +370,10 @@ class OverlayService : AccessibilityService(), Session.Host {
                 return@execute
             }
             val language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH)
-            val body = Claude.body(language, Pictures.detail(screen, box), box?.let { Pictures.overview(screen, it) })
+            val body = Claude.body(
+                language, Pictures.detail(screen, box), box?.let { Pictures.overview(screen, it) },
+                store.subject?.let(store.subjects::learning),
+            )
             main.post { if (ready && thisTurn == turn) send(apiKey, body, captureMs, liftedAt) }
         }
     }
