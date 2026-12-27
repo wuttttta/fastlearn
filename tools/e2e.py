@@ -412,11 +412,23 @@ def release_check():
     crashes = adb('logcat', '-d', '-b', 'crash'); assert PKG not in crashes, crashes[-6000:]
     print('PASS release: bubble and panel')
 
+def first_bubble():
+    """Right after the emulator's first start everything is slow. How slow is reported, not hidden."""
+    began = time.time()
+    try: until('first bubble', lambda: windows().get('Fastlearn bubble'), 120)
+    except AssertionError:
+        shot('FAILED-start'); (OUT / 'FAILED-start.log').write_text(adb('logcat', '-d')[-900000:])
+        print('service enabled:', sh('settings get secure enabled_accessibility_services').strip())
+        print('process:', sh(f'pidof {PKG}', check=False).strip() or 'not running')
+        print(*re.findall(r'.*(?:Bound services|Binding services|Crashed services|isKeyguardShowing|mShowing=).*', sh('dumpsys accessibility') + sh('dumpsys window')), sep='\n')
+        raise
+    print(f'   first bubble after {time.time() - began:.0f} s', flush=True)
+
 def main():
     server = ThreadingHTTPServer(('0.0.0.0', 8099), Api); threading.Thread(target=server.serve_forever, daemon=True).start()
     sh('settings put global window_animation_scale 0'); sh('settings put global transition_animation_scale 0')
     sh(f'settings put secure enabled_accessibility_services {PKG}/{PKG}.OverlayService'); sh('settings put secure accessibility_enabled 1')
-    window('bubble')
+    first_bubble()
     failed = []
     for name, test in sorted((k, v) for k, v in globals().items() if re.match(r't\d+_', k)):
         try: test(); print(f'PASS {name}', flush=True)
