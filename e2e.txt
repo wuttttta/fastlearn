@@ -1,0 +1,12 @@
+   first bubble after 8 s
+log lines with the typed text:
+  12-28 09:37:32.806   543   543 I adbd    : adbd service requested 'shell,v2,raw:input text sk-ant-wrong'
+  12-28 09:37:54.655   543   543 I adbd    : adbd service requested 'shell,v2,raw:input text sk-ant-good'
+PASS t01_setup
+PASS t29_subject_with_material_and_memory
+   on the website 0.3 s after the question
+PASS t31_notes_on_a_website
+RESULT all passed
+PASS key still there before the update (version 1.0.5)
+PASS key still there after the update (version test)
+PASS key still there after a restart (version test)
