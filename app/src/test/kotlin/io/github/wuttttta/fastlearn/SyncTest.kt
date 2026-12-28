@@ -16,12 +16,14 @@ private class FakeSite : Site {
     val all = mutableListOf<S>()
     var losesAnswers = false
     var offline = false
+    var turnedOff = false
     var before: () -> Unit = {}
     private val keys = HashMap<String, Any>()
     private var ids = 0
 
     private fun <T> call(action: () -> T): T {
         if (offline) throw SiteTrouble(SiteTrouble.Why.OFFLINE, "offline")
+        if (turnedOff) gone()
         val result = action()
         if (losesAnswers) throw SiteTrouble(SiteTrouble.Why.OFFLINE, "lost")
         return result
@@ -39,7 +41,7 @@ private class FakeSite : Site {
         all.add(s)
     }
 
-    override fun subjects() = call { all.map { SiteSubject(it.id, it.name, it.rev) } }
+    override fun subjects() = if (turnedOff) throw SiteTrouble(SiteTrouble.Why.OFFLINE, "off") else call { all.map { SiteSubject(it.id, it.name, it.rev) } }
     override fun create(name: String, key: String) = call { (keys.getOrPut(key) { make(name) } as S).shown() }
     override fun rename(id: String, name: String) = call { find(id).let { it.name = name; it.rev++; Unit } }
     override fun delete(id: String) = call { all.remove(find(id)); Unit }
@@ -225,6 +227,23 @@ class SyncTest {
         subjects.forgetSite()
         assertNull(subjects.link(a))
         assertFalse(subjects.get(a)!!.apart)
+    }
+
+    @Test
+    fun `turning the website's notes off isn't deleting them`() {
+        val id = subjects.create("x")
+        sync.everything()
+        site.turnedOff = true
+        subjects.write(id, listOf(Write.Add("meanwhile")))
+        assertEquals(SiteTrouble.Why.OFFLINE, failing { sync.pull(id, 0) })
+        assertEquals(SiteTrouble.Why.OFFLINE, failing { sync.exchange(id) })
+        assertEquals(SiteTrouble.Why.OFFLINE, failing { sync.everything() })
+        assertFalse(subjects.get(id)!!.apart)
+        site.turnedOff = false
+        sync.everything()
+        assertEquals("meanwhile", site.text("x", "notes"))
+        assertEquals(1, subjects.all().size)
+        assertEquals(1, site.all.size)
     }
 
     @Test

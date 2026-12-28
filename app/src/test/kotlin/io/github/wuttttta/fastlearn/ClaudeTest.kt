@@ -121,4 +121,13 @@ class ClaudeTest {
         call.cancel()
         assertFalse(outcome.finished.await(2, TimeUnit.SECONDS))
     }
+
+    @Test
+    fun `the website's tutor is told the same as the app's`() {
+        fun shared(name: String) = java.io.File("../tutor/$name").readText().trim()
+        val hint = "tutor/ is what the website reads: change both together"
+        assertEquals(hint, shared("learning.md"), Claude.learningPrompt("{subject}"))
+        assertEquals(hint, shared("writing.md"), Claude.WRITING)
+        assertEquals(hint, shared("notes.md"), Claude.notesPrompt("{subject}"))
+    }
 }

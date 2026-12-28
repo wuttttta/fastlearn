@@ -10,6 +10,7 @@ class Site(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     TOKEN = 'ab12' * 16
     subjects, keys, calls, changed, down = {}, {}, [], threading.Condition(threading.RLock()), False
+    off = False # the pages are turned off: every address is a 404
     def log_message(self, *a): pass
     def handle(self):
         try: super().handle()
@@ -27,7 +28,7 @@ class Site(BaseHTTPRequestHandler):
     def answer(self):
         size = int(self.headers.get('content-length') or 0); body = json.loads(self.rfile.read(size)) if size else {}
         path, _, query = self.path.partition('?'); Site.calls.append((self.command, path, body))
-        with Site.changed: code, out = (503, {}) if Site.down else self.act(path, dict(q.split('=') for q in query.split('&') if q), body)
+        with Site.changed: code, out = (503, {}) if Site.down else (404, {'error': 'no such page'}) if Site.off else self.act(path, dict(q.split('=') for q in query.split('&') if q), body)
         data = json.dumps(out).encode(); self.send_response(code); self.send_header('content-length', str(len(data))); self.end_headers(); self.wfile.write(data)
     do_GET = do_POST = do_PUT = do_DELETE = answer
 
@@ -59,7 +60,7 @@ class Site(BaseHTTPRequestHandler):
             if what == 'DELETE': del S[s['id']]; Site.changed.notify_all(); return 200, {}
             if what == 'PUT': s['name'] = body['name']; return 200, {'rev': bump(s)}
             since = int(query.get('since', 0)); end = time.time() + min(20, int(query.get('wait', 0)))
-            while s['rev'] <= since and time.time() < end and s['id'] in S and not Site.down: Site.changed.wait(max(0, end - time.time()))
+            while s['rev'] <= since and time.time() < end and s['id'] in S and not Site.down and not Site.off: Site.changed.wait(max(0, end - time.time()))
             if s['id'] not in S: return 404, {'error': 'gone'}
             if s['rev'] <= since: return 200, {'unchanged': True, 'rev': s['rev']}
             return 200, {**s, 'pages': [{k: v for k, v in p.items() if k != 'text' or not since or p['rev'] > since} for p in s['pages']]}

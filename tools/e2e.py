@@ -459,8 +459,11 @@ def t31_notes_on_a_website():
     # The website is away: the session doesn't mind, and the note arrives later.
     with Site.changed: Site.down = True; Site.changed.notify_all()
     mode['now'] = 'write'; say('write that down again'); heard_by_claude('write that down again', n + 2); bubble_is('listening'); time.sleep(2)
-    with Site.changed: Site.down = False; Site.changed.notify_all()
-    until('note sent later', lambda: Site.page('Biology', 'notes')['text'].endswith('Typed later\n\nATP carries *energy*.'), 60)
+    # Then its notes are turned off for a while, which isn't the same as deleting them.
+    with Site.changed: Site.down, Site.off, asked = False, True, len(Site.calls)
+    until('the app asks a website that is off', lambda: len(Site.calls) > asked + 1, 60)
+    with Site.changed: Site.off = False; Site.changed.notify_all()
+    until('note sent later', lambda: Site.page('Biology', 'notes')['text'].endswith('Typed later\n\nATP carries *energy*.'), 60); assert len(Site.subjects) == 1, 'the subject is there twice'
     adb('logcat', '-c'); stop_listening(); until('notes written', lambda: 'notes: updated' in logs('Fastlearn'))
     # Idle: one question held open at a time, not a stream of them.
     time.sleep(5); quiet = len(Site.calls); time.sleep(15); assert len(Site.calls) - quiet <= 2, Site.calls[quiet:]

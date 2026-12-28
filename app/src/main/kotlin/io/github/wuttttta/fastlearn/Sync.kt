@@ -53,7 +53,8 @@ class Sync(private val subjects: Subjects, private val site: Site) {
         val got = try {
             site.subject(link.remote, link.rev, wait)
         } catch (e: SiteTrouble) {
-            if (e.why == SiteTrouble.Why.GONE) subjects.unlink(id, apart = true)
+            // Asking for the list tells a deleted subject from a website that has its notes turned off.
+            if (e.why == SiteTrouble.Why.GONE && site.subjects().none { it.id == link.remote }) subjects.unlink(id, apart = true)
             throw e
         }
         if (got == null) return false

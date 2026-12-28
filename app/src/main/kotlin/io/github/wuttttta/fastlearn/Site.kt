@@ -23,6 +23,7 @@ class SiteTrouble(val why: Why, message: String) : IOException(message) {
 
 /** The notes website. Every call can throw a [SiteTrouble] and takes time. */
 interface Site {
+    /** Fails with OFFLINE, not with GONE, when the website has its notes turned off. */
     fun subjects(): List<SiteSubject>
     fun create(name: String, key: String): SiteSubject
     fun rename(id: String, name: String)
@@ -77,7 +78,15 @@ class HttpSite(private val link: SiteLink) : Site, AutoCloseable {
     /** Ends calls that are still waiting. */
     override fun close() = http.dispatcher.cancelAll()
 
-    override fun subjects(): List<SiteSubject> = call("GET", "").getJSONArray("subjects").objects().map { subjectOf(it) }
+    override fun subjects(): List<SiteSubject> {
+        val got = try {
+            call("GET", "")
+        } catch (e: SiteTrouble) {
+            if (e.why != SiteTrouble.Why.GONE) throw e
+            throw SiteTrouble(SiteTrouble.Why.OFFLINE, "The Learn pages are turned off on ${link.host}. Until they are turned on there, everything stays on this phone.")
+        }
+        return got.getJSONArray("subjects").objects().map { subjectOf(it) }
+    }
 
     override fun create(name: String, key: String) = subjectOf(call("POST", "", JSONObject().put("name", name).put("key", key)))
 

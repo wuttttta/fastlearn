@@ -129,7 +129,8 @@ website**. The link opens your notes and nothing else there. All your subjects a
 website, and new ones appear on both sides.
 
 A subject you delete on the phone is also deleted on the website. One you delete on the website stays on
-the phone until you delete it there. After **Disconnect**, both sides keep what they have.
+the phone until you delete it there. After **Disconnect**, or while the Learn pages are turned off on the website,
+both sides keep what they have.
 
 ### Without talking
 
@@ -199,6 +200,7 @@ bundled copies of [markdown-it](https://github.com/markdown-it/markdown-it) and
   Android 17 emulators against a fake Claude API, in three parts at the same time. Reports and screenshots
   land on the `ci-results-touch`, `ci-results-voice` and `ci-results-notes` branches.
   They also install the new build over the latest published release and check that the key survives.
+  `tutor/` holds what Claude is told as the tutor, for the website to use as well.
   `tools/fake_site.py` stands in for the notes website, and `tools/site_check.py` checks that a real one keeps
   the same rules.
 - `release.yml` runs on `main`: builds, signs and publishes the APK. The signing key comes from the
