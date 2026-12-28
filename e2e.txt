@@ -1,0 +1,17 @@
+   first bubble after 4 s
+log lines with the typed text:
+  12-28 09:53:57.237   538   538 I adbd    : adbd service requested 'shell,v2,raw:input text sk-ant-wrong'
+  12-28 09:54:17.703   538   538 I adbd    : adbd service requested 'shell,v2,raw:input text sk-ant-good'
+PASS t01_setup
+   12-28 09:54:46.439  3832  5636 I FastlearnTest: microphone works: true, silenced: false
+PASS t21_ask_out_loud
+PASS t22_interrupting
+PASS t23_silence_and_noise
+PASS t24_protected_while_listening
+PASS t25_offline_while_listening
+PASS t26_locking_ends_it
+PASS t27_failing_recognition_is_reported
+PASS t28_shrinking_the_text
+PASS t30_microphone_switch
+PASS t98_unreadable_key
+RESULT all passed
