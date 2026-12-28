@@ -416,7 +416,12 @@ def t30_microphone_switch():
     for _ in range(4): tap_mic()
     time.sleep(1); mic_is(True); bubble_is('listening')
     # Holding the bubble ends the session; the switch must not be in the picture.
-    w, h = screen(); ask('mic-4-hold', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h)); gone('microphone'); back(); gone('answer')
+    # Whether it is depends on timing, so more than once, and also with the answer panel open.
+    w, h = screen()
+    for i in range(4):
+        if i: listening()
+        if i > 1: n = len(received); say('what is this'); heard_by_claude('what is this', n); window('answer')
+        ask(f'mic-4-hold-{i}', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h)); gone('microphone'); back(); gone('answer')
     listening(); tap_mic(); mic_is(False); stop_listening(); gone('microphone')
     listening(); mic_is(True); stop_listening()
 
@@ -424,7 +429,7 @@ def t31_notes_on_a_website():
     link = f'http://10.0.2.2:8098/#t={Site.TOKEN}'
     def connect(text):
         scroll_to('Notes on a website'); scroll_to('Connect'); tap_ui('Private link'); time.sleep(1); sh('input keycombination 113 29'); sh('input keyevent 67')
-        sh("input text '%s'" % text.replace('&', '\\&')); time.sleep(1); hide_keyboard(); tap_ui('Connect')
+        sh("input text '%s'" % text); time.sleep(1); hide_keyboard(); tap_ui('Connect')
     open_setup(); connect(link); ui('This link opens the whole website'); connect(link.replace('ab12', 'zz99') + '&learn=1'); ui('10.0.2.2 doesn')
     assert not Site.subjects, 'something was sent to a website that refused'
     connect(link + '&learn=1'); ui('Connected to 10.0.2.2'); shot('site-1-connected')

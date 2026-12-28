@@ -57,6 +57,8 @@ class OverlayService : AccessibilityService(), Session.Host {
     /** Goes up with every new question, so late results of an abandoned one are dropped. */
     private var turn = 0
     private var capturing = false
+    /** A session is about to end for marking: its windows stay blank. */
+    private var leaving = false
     private var call: Call? = null
 
     private val freePanel = Runnable { panel.release() }
@@ -182,13 +184,13 @@ class OverlayService : AccessibilityService(), Session.Host {
         if (!ready) return
         if (store.bubbleOn && !locked && marker == null) {
             bubble.show()
-            if (!capturing) bubble.setContentVisible(true)
+            if (!capturing && !leaving) bubble.setContentVisible(true)
         } else {
             bubble.hide()
         }
         if (bubble.onScreen && session?.started == true) {
             micSwitch.show()
-            if (!capturing) micSwitch.setContentVisible(true)
+            if (!capturing && !leaving) micSwitch.setContentVisible(true)
         } else {
             micSwitch.hide()
         }
@@ -260,7 +262,7 @@ class OverlayService : AccessibilityService(), Session.Host {
             capture(mayRetry = true, { session === asking }) { got ->
                 capturing = false
                 updateBubble()
-                if (panel.onScreen) panel.setContentVisible(true)
+                if (panel.onScreen && !leaving) panel.setContentVisible(true)
                 if (got !is Capture.Done) return@capture result(null)
                 background.execute {
                     val picture = Pictures.detail(got.screen, null)
@@ -290,11 +292,22 @@ class OverlayService : AccessibilityService(), Session.Host {
         showProblem(why, retry = null)
     }
 
-    /** One question about a part of the screen, by drawing a box around it. */
+    /** One question about a part of the screen, by drawing a box around it. Ends a session. */
     private fun onBubbleHold() {
-        if (marker != null || locked) return
-        endSession()
-        if (capturing) return
+        if (marker != null || locked || leaving) return
+        if (session == null) return startMarking()
+        // Android may still show a window for a moment after it was removed, and it would be in the picture.
+        // So the session's windows are blanked first, and go once the display shows them blank.
+        leaving = true
+        blankOwnWindows {
+            endSession()
+            leaving = false
+            startMarking()
+        }
+    }
+
+    private fun startMarking() {
+        if (!ready || marker != null || locked || capturing) return
         abandon()
         val thisTurn = turn
         val tappedAt = SystemClock.elapsedRealtime()
