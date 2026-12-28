@@ -4,6 +4,9 @@ What Claude is told as the tutor, shared by the app and the notes website so tha
 app has its own copy in `Claude.kt`; a unit test fails when the two differ. `{subject}` and `{language}`
 are filled in.
 
+The website reads these files from this folder each time it needs them, so a change here counts there at once, even before it
+is committed. Keep the file names and the placeholders.
+
 | File | Used by | For |
 |---|---|---|
 | `typed.md` | the website | the start of the system prompt in a typed chat |

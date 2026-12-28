@@ -48,7 +48,7 @@ class Api(BaseHTTPRequestHandler):
             read_ahead.append(body); return self.reply(200, {'type': 'message', 'content': [], 'stop_reason': 'max_tokens'})
         taking_notes = system.startswith('You keep the learning notes')
         if taking_notes:
-            note_requests.append(body)
+            note_requests.append(body); mode.pop('meanwhile', lambda: None)()
             if mode['notes'] == 'fail': return self.reply(529, {'type': 'error', 'error': {'type': 'overloaded_error', 'message': 'x'}})
         else: received.append(body)
         if mode['now'] == 'limit':
@@ -464,7 +464,11 @@ def t31_notes_on_a_website():
     until('the app asks a website that is off', lambda: len(Site.calls) > asked + 1, 60)
     with Site.changed: Site.off = False; Site.changed.notify_all()
     until('note sent later', lambda: Site.page('Biology', 'notes')['text'].endswith('Typed later\n\nATP carries *energy*.'), 60); assert len(Site.subjects) == 1, 'the subject is there twice'
+    # The website's tutor rewrites the learning notes while Claude is writing them for the phone: Claude starts again from those.
+    n = len(note_requests); mode['meanwhile'] = lambda: Site.type('Biology', 'learning', 'Learned in the chat')
     adb('logcat', '-c'); stop_listening(); until('notes written', lambda: 'notes: updated' in logs('Fastlearn'))
+    asked = [json.dumps(r) for r in note_requests[n:]]; assert ['Learned in the chat' in r for r in asked] == [False, True], asked
+    until('learning notes on the website', lambda: Site.page('Biology', 'learning')['text'] == NOTES.strip(), 15)
     # Idle: one question held open at a time, not a stream of them.
     time.sleep(5); quiet = len(Site.calls); time.sleep(15); assert len(Site.calls) - quiet <= 2, Site.calls[quiet:]
     # The link's token never shows up in the log. Disconnecting keeps the subject on both sides.

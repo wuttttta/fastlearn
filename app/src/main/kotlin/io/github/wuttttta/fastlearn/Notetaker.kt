@@ -40,12 +40,17 @@ class Notetaker(private val subjects: Subjects, private val store: Store, privat
 
             override fun onDone(note: String?) {
                 if (note != null || written.isBlank()) return finish(Problem(note ?: "Claude sent nothing."))
-                // Edited while Claude was writing: once more, from the edited notes.
-                if (tries > 1 && subjects.get(id)?.notes != subject.notes) return write(id, tries - 1, finish)
-                subjects.saveNotes(id, written.toString().take(LONGEST))
-                subjects.forget(id, waiting.size)
-                website.changed(id, now = true)
-                finish(null)
+                website.inStep(id) {
+                    // Edited while Claude was writing, here or on the website: once more, from the edited notes.
+                    if (tries > 1 && subjects.get(id)?.notes != subject.notes) {
+                        main.post { write(id, tries - 1, finish) }
+                    } else {
+                        subjects.saveNotes(id, written.toString().take(LONGEST))
+                        subjects.forget(id, waiting.size)
+                        website.changed(id, now = true)
+                        finish(null)
+                    }
+                }
             }
 
             override fun onProblem(problem: Problem) = finish(problem)
