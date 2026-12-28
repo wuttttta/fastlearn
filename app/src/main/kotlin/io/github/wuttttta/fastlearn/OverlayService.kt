@@ -303,6 +303,7 @@ class OverlayService : AccessibilityService(), Session.Host {
             endSession()
             leaving = false
             startMarking()
+            updateBubble() // back again if there was nothing to mark after all
         }
     }
 
