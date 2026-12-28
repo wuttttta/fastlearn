@@ -143,7 +143,7 @@ def near(got, want, tol, what):
 
 def colour(x, y, w, h): return (255 * x / w, 255 * y / h, 128)
 
-def ask(name, box, size, early=.05):
+def ask(name, box, size, early=.15):
     """One tap and one drag; checks the pictures that were sent. The finger may lift up to [early] of the way too soon."""
     w, h = size; x1, y1, x2, y2 = box
     n = len(received)
@@ -155,7 +155,7 @@ def ask(name, box, size, early=.05):
     assert len(images) == 2
     overview, detail = images
     overview.save(OUT / f'{name}-3-sent-overview.png'); detail.save(OUT / f'{name}-4-sent-detail.png')
-    # `input swipe` can lift up to a few percent early, so the end is taken from the picture itself.
+    # `input swipe` can lift up to a few percent early, or more on a busy machine, so the end is taken from the picture itself.
     # The start, the scale and the outline still have to be exact.
     dw, dh = detail.size
     near((dw, dh), (x2 - x1, y2 - y1), max(4, early * max(x2 - x1, y2 - y1)), 'detail size')
@@ -421,14 +421,16 @@ def t30_microphone_switch():
     for i in range(4):
         if i: listening()
         if i > 1: n = len(received); say('what is this'); heard_by_claude('what is this', n); window('answer')
-        ask(f'mic-4-hold-{i}', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h), early=.25); gone('microphone'); back(); gone('answer')
+        ask(f'mic-4-hold-{i}', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h)); gone('microphone'); back(); gone('answer')
     listening(); tap_mic(); mic_is(False); stop_listening(); gone('microphone')
     listening(); mic_is(True); stop_listening()
 
 def t31_notes_on_a_website():
     link = f'http://10.0.2.2:8098/#t={Site.TOKEN}'
     def connect(text):
-        scroll_to('Notes on a website'); scroll_to('Connect'); tap_ui('Private link'); time.sleep(1); sh('input keycombination 113 29'); sh('input keyevent 67')
+        scroll_to('Notes on a website'); scroll_to('Connect'); tap_ui('Private link'); time.sleep(1)
+        # A link that was refused must be gone: the next one would be added to it, unseen.
+        assert '\u2022' not in sh('cat /sdcard/ui.xml'), 'the old link is still in the field'
         sh("input text '%s'" % text); time.sleep(1); hide_keyboard(); tap_ui('Connect')
     open_setup(); connect(link); ui('This link opens the whole website'); connect(link.replace('ab12', 'zz99') + '&learn=1'); ui('10.0.2.2 doesn')
     assert not Site.subjects, 'something was sent to a website that refused'

@@ -42,16 +42,17 @@ class Website private constructor(private val store: Store) {
         }
     }
 
-    /** Calls back on another thread, with a message when it did not work. */
-    fun connect(text: String, done: (String?) -> Unit) {
+    /** Calls back, maybe on another thread, with a message when it did not work and whether the link itself is to blame. */
+    fun connect(text: String, done: (message: String?, badLink: Boolean) -> Unit) {
         val link = try {
             SiteLink.parse(text)
         } catch (e: IllegalArgumentException) {
-            return done(e.message)
+            return done(e.message, true)
         }
         connecting = true
         worker.execute {
             var message: String? = null
+            var refused = false
             try {
                 val site = HttpSite(link)
                 site.subjects() // shows whether the link works, before anything is changed
@@ -62,12 +63,13 @@ class Website private constructor(private val store: Store) {
                 Sync(subjects, site).everything()
                 trouble = null
             } catch (e: SiteTrouble) {
-                message = if (e.why == SiteTrouble.Why.REFUSED) "${link.host} doesn't accept this link. Copy it again, in full, or make a new one." else e.message
+                refused = e.why == SiteTrouble.Why.REFUSED
+                message = if (refused) "${link.host} doesn't accept this link. Copy it again, in full, or make a new one." else e.message
                 Log.w(TAG, "website: ${e.why}")
             }
             connecting = false
             AppState.subjectsChanged()
-            done(message)
+            done(message, refused)
         }
     }
 

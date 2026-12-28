@@ -165,9 +165,10 @@ fun WebsitePart(website: Website, visit: (String) -> Unit) {
         Field(link, { link = it; message = null }, "Private link", Modifier.fillMaxWidth(), oneLine = true, secret = true)
         Button({
             message = "Connecting…"
-            website.connect(link) {
-                message = it
-                if (it == null) link = ""
+            website.connect(link) { problem, badLink ->
+                message = problem
+                // The text is hidden, so a second link would be pasted behind the bad one without anyone noticing.
+                if (problem == null || badLink) link = ""
             }
         }, enabled = link.isNotBlank() && !website.connecting) { Text("Connect") }
     }
