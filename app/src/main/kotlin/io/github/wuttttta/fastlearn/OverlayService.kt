@@ -50,6 +50,9 @@ class OverlayService : AccessibilityService(), Session.Host {
     private var marker: Marker? = null
     private var session: Session? = null
     private lateinit var notetaker: Notetaker
+    private lateinit var website: Website
+    /** Keeps the subject of the session in step with the website. */
+    private var following: AutoCloseable? = null
 
     /** Goes up with every new question, so late results of an abandoned one are dropped. */
     private var turn = 0
@@ -96,7 +99,8 @@ class OverlayService : AccessibilityService(), Session.Host {
         overlayContext = createWindowContext(display, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
         windows = overlayContext.getSystemService(WindowManager::class.java)
         store = Store(this)
-        notetaker = Notetaker(store.subjects, store, claude)
+        website = Website.of(this)
+        notetaker = Notetaker(store.subjects, store, claude, website)
         bubble = Bubble(overlayContext, windows, store, ::onBubbleTap, ::onBubbleHold)
         micSwitch = MicSwitch(overlayContext, windows, ::onMicTap)
         bubble.micSwitch = micSwitch
@@ -214,6 +218,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         val learning = store.subject?.let(store.subjects::learning)
         val started = Session(this, store, claude, panel, background, this, learning)
         session = started
+        following = learning?.let { website.follow(it.id) }
         ListenService.start(this, learning?.name) {
             if (session === started) {
                 started.listen()
@@ -236,6 +241,8 @@ class OverlayService : AccessibilityService(), Session.Host {
         val ending = session ?: return
         session = null
         ending.close()
+        following?.close()
+        following = null
         ListenService.stop(this)
         bubble.state = Bubble.State.OFF
         closePanel()
@@ -266,6 +273,11 @@ class OverlayService : AccessibilityService(), Session.Host {
     override fun openAnswer() = openPanel(atTop = false, calm = true)
 
     override fun hideAnswer() = panel.hide()
+
+    override fun notesWritten() {
+        AppState.subjectsChanged()
+        session?.learning?.let { website.changed(it.id, now = true) }
+    }
 
     override fun showState(state: Bubble.State) {
         bubble.state = state

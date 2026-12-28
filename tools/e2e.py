@@ -8,6 +8,8 @@ import base64, io, json, re, subprocess, sys, threading, time, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_site import Site
 
 PKG = 'io.github.wuttttta.fastlearn'
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
@@ -55,7 +57,8 @@ class Api(BaseHTTPRequestHandler):
         self.send_header('content-type', 'text/event-stream'); self.send_header('connection', 'close'); self.end_headers()
         def event(o): self.wfile.write(f"event: {o['type']}\ndata: {json.dumps(o)}\n\n".encode()); self.wfile.flush()
         event({'type': 'message_start', 'message': {}})
-        answer = {'voice': ''.join(SPOKEN), 'long': 'This is a very long sentence that goes on and on about nothing at all. ' * 20, 'skip': '[skip]'}.get(mode['now'], ANSWER)
+        answer = {'voice': ''.join(SPOKEN), 'long': 'This is a very long sentence that goes on and on about nothing at all. ' * 20, 'skip': '[skip]', 'write': '<note>ATP carries *energy*.</note>That is written down.',
+                  'correct': 'Sure. <change><old>carries *energy*</old><new>stores energy</new></change>Corrected now.'}.get(mode['now'], ANSWER)
         if taking_notes: answer = NOTES
         if mode['now'] == 'slow': time.sleep(4)
         for i in range(0, len(answer), 9):
@@ -417,6 +420,49 @@ def t30_microphone_switch():
     listening(); tap_mic(); mic_is(False); stop_listening(); gone('microphone')
     listening(); mic_is(True); stop_listening()
 
+def t31_notes_on_a_website():
+    link = f'http://10.0.2.2:8098/#t={Site.TOKEN}'
+    def connect(text):
+        scroll_to('Notes on a website'); scroll_to('Connect'); tap_ui('Private link'); time.sleep(1); sh('input keycombination 113 29'); sh('input keyevent 67')
+        sh("input text '%s'" % text.replace('&', '\\&')); time.sleep(1); hide_keyboard(); tap_ui('Connect')
+    open_setup(); connect(link); ui('This link opens the whole website'); connect(link.replace('ab12', 'zz99') + '&learn=1'); ui('10.0.2.2 doesn')
+    assert not Site.subjects, 'something was sent to a website that refused'
+    connect(link + '&learn=1'); ui('Connected to 10.0.2.2'); shot('site-1-connected')
+    # What was only on the phone is on the website now.
+    material = [p['title'] for s in Site.subjects.values() for p in s['pages'] if p['kind'] == 'material']
+    assert Site.page('Biology', 'about')['text'].startswith('exam in May') and 'lecture.pdf' in material and 'Week 1' in material, Site.subjects.keys()
+    assert NOTES in Site.page('Biology', 'learning')['text']
+    # An open page shows what is typed on the website.
+    Site.type('Biology', 'notes', 'Written in the browser'); scroll_to('Biology'); tap_ui('Details'); scroll_to('Written in the browser')
+    Site.type('Biology', 'notes', 'Rewritten in the browser'); scroll_to('Rewritten in the browser'); shot('site-2-live')
+    scroll_to('Edit my notes'); tap_ui('Edit my notes'); time.sleep(1); shot('site-3-editing'); tap_ui('Cancel'); back(); scroll_to('Biology'); tap_ui('Biology')
+    service(True); listening('write'); n = len(received)
+    say('write down what ATP does'); heard_by_claude('write down what', n)
+    assert 'Rewritten in the browser' in received[-1]['system'][-1]['text'], received[-1]['system'][-1]
+    began = time.time(); until('note on the website', lambda: Site.page('Biology', 'notes')['text'] == 'Rewritten in the browser\n\nATP carries *energy*.', 15)
+    print(f'   on the website {time.time() - began:.1f} s after the question', flush=True)
+    until('confirmed aloud', lambda: 'speak: That is written down.' in logs('Fastlearn')); spoken = logs('Fastlearn')
+    assert 'carries' not in ''.join(l for l in spoken.splitlines() if 'speak:' in l), 'the note was read aloud'
+    bubble_is('listening'); shot('site-4-written')
+    # Edited in the middle of the session: counts from the next question on.
+    Site.type('Biology', 'notes', 'Top line\n\nATP carries *energy*.\n\nTyped later'); time.sleep(3)
+    mode['now'] = 'correct'; say('please correct the line'); heard_by_claude('please correct', n + 1)
+    assert 'Typed later' in received[-1]['system'][-1]['text'] and '<note>' in received[-1]['messages'][1]['content'], received[-1]['messages'][1]
+    until('correction on the website', lambda: Site.page('Biology', 'notes')['text'] == 'Top line\n\nATP stores energy.\n\nTyped later', 15); bubble_is('listening')
+    # The website is away: the session doesn't mind, and the note arrives later.
+    with Site.changed: Site.down = True; Site.changed.notify_all()
+    mode['now'] = 'write'; say('write that down again'); heard_by_claude('write that down again', n + 2); bubble_is('listening'); time.sleep(2)
+    with Site.changed: Site.down = False; Site.changed.notify_all()
+    until('note sent later', lambda: Site.page('Biology', 'notes')['text'].endswith('Typed later\n\nATP carries *energy*.'), 60)
+    adb('logcat', '-c'); stop_listening(); until('notes written', lambda: 'notes: updated' in logs('Fastlearn'))
+    # Idle: one question held open at a time, not a stream of them.
+    time.sleep(5); quiet = len(Site.calls); time.sleep(15); assert len(Site.calls) - quiet <= 2, Site.calls[quiet:]
+    # The link's token never shows up in the log. Disconnecting keeps the subject on both sides.
+    assert Site.TOKEN not in adb('logcat', '-d'), 'the token is in the log'
+    open_setup(); scroll_to('Disconnect'); tap_ui('Disconnect'); ui('Private link'); Site.type('Biology', 'notes', 'After'); time.sleep(3)
+    scroll_to('Biology'); tap_ui('Details'); scroll_to('ATP stores energy'); back(); assert Site.subjects
+    scroll_to('No subject'); tap_ui('No subject'); service(True)
+
 def t98_unreadable_key():
     """A key the Keystore can't open is reported as that, and is neither deleted nor replaced."""
     path = 'shared_prefs/fastlearn.xml'; service(False)
@@ -574,7 +620,7 @@ def first_bubble():
     print(f'   first bubble after {time.time() - began:.0f} s', flush=True)
 
 def main():
-    server = ThreadingHTTPServer(('0.0.0.0', 8099), Api); threading.Thread(target=server.serve_forever, daemon=True).start()
+    for port, what in ((8099, Api), (8098, Site)): threading.Thread(target=ThreadingHTTPServer(('0.0.0.0', port), what).serve_forever, daemon=True).start()
     sh('settings put global window_animation_scale 0'); sh('settings put global transition_animation_scale 0')
     sh(f'settings put secure enabled_accessibility_services {PKG}/{PKG}.OverlayService'); sh('settings put secure accessibility_enabled 1')
     first_bubble()

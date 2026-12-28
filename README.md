@@ -106,9 +106,30 @@ chemistry". Then you can:
   is still difficult, and how to explain things to you. It reads them before the next session. You can
   read, correct or undo them on the subject's page.
 - **Be tested:** say *"quiz me on what I found difficult"* and just answer out loud.
+- **Keep your own notes:** each subject has a page **My notes**. Say *"write that down"* and Claude adds it there.
+  You can also have it correct or remove something. It changes the page only when you ask.
 
 The subject that is selected when you tap the bubble is the one Claude uses. With **No subject**, nothing is
-remembered after the session. Everything is stored only on this phone: uninstalling Fastlearn deletes it.
+remembered after the session. Everything is stored only on this phone, unless you connect a website:
+uninstalling Fastlearn deletes it.
+
+### Your notes on a website, edited live
+
+Optional. Fastlearn can share its subjects with a website that has the "Learn" pages of
+[lllm](https://github.com/cryptid11/lllm). You can then write on a computer while you read and talk on the
+phone:
+
+- What you change on the website counts from your next question on, also in the middle of a session.
+- What Claude writes for you appears on the open web page.
+- If both sides change a page at the same moment, both changes are kept.
+- Without internet you can go on; changes are sent when the website can be reached again.
+
+**To connect:** make a link for Fastlearn on the website, and in Fastlearn paste it under **Notes on a
+website**. The link opens your notes and nothing else there. All your subjects are then copied to the
+website, and new ones appear on both sides.
+
+A subject you delete on the phone is also deleted on the website. One you delete on the website stays on
+the phone until you delete it there. After **Disconnect**, both sides keep what they have.
 
 ### Without talking
 
@@ -132,6 +153,9 @@ remembered after the session. Everything is stored only on this phone: uninstall
 | This phone can't turn speech into text by itself | Only marking a part of the screen works on this phone. |
 | The phone's speech recognition keeps failing | Tap the bubble to try again. If it keeps happening, the error number shows why. |
 | No internet connection | The question was not sent. **Try again** sends it without marking again. |
+| … can't be reached right now | The notes website. Go on as usual: changes are sent when it is back. |
+| … no longer accepts this link | Make a new link on the website and connect again. |
+| Claude tried to change something in your notes | The words it wanted to replace weren't there exactly once, so nothing was changed. |
 | Your API key is saved, but Android can't open it | Try again or restart the phone. If that doesn't help, enter the key again. |
 | The API key was not accepted | Enter the key again in Fastlearn. |
 | No credit left | Add credit at https://platform.claude.com under Billing. |
@@ -154,11 +178,14 @@ both as the same black picture.
 - Pictures stay in memory and are never saved on the phone. They go only to the Claude API.
 - A spoken question sends the **whole screen**. A marked part is sent with a smaller view of the whole
   screen, for context. Whatever else is on the screen at that moment is therefore sent too.
-- With a subject selected, its material, your description and the learning notes are sent with every
+- With a subject selected, its material, your description, your notes and the learning notes are sent with every
   question. The text of your questions and answers is kept on the phone until it is in the notes, and is
   sent once more to write them. Pictures of the screen are not kept. The API holds the material ready for
   an hour, so that it doesn't have to read all of it again for each question.
 - The API key is encrypted with a key held by the Android Keystore. It is not in backups or logs.
+- **Only if you connect a website**, your subjects with their material and notes are also sent to that website
+  and stored there. It never gets your screen, your questions, Claude's answers or your API key. The link is kept
+  encrypted, like the key.
 - No analytics. The **Speed** list in the app is kept on the phone and holds only times, sizes and
   "Wi-Fi" or "mobile data".
 
@@ -172,5 +199,7 @@ bundled copies of [markdown-it](https://github.com/markdown-it/markdown-it) and
   Android 17 emulators against a fake Claude API, in two halves at the same time. Reports and screenshots
   land on the `ci-results-touch` and `ci-results-voice` branches.
   They also install the new build over the latest published release and check that the key survives.
+  `tools/fake_site.py` stands in for the notes website, and `tools/site_check.py` checks that a real one keeps
+  the same rules.
 - `release.yml` runs on `main`: builds, signs and publishes the APK. The signing key comes from the
   repo secrets `SIGNING_KEYSTORE_BASE64` and `SIGNING_PASSWORD`.

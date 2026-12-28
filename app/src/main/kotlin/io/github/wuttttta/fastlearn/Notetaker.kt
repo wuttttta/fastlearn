@@ -6,25 +6,32 @@ import android.util.Log
 import java.util.Collections
 
 /** After a session, has Claude work what was asked and answered into the subject's learning notes. */
-class Notetaker(private val subjects: Subjects, private val store: Store, private val claude: Claude) {
+class Notetaker(private val subjects: Subjects, private val store: Store, private val claude: Claude, private val website: Website) {
 
     private val main = Handler(Looper.getMainLooper())
 
     /** Exchanges that can't be worked in now, for example without internet, wait for the next time. */
     fun update(id: String, done: (Problem?) -> Unit = {}) {
-        val subject = subjects.get(id)
-        val waiting = subjects.waiting(id)
-        val key = store.key.load()
-        if (subject == null || waiting.isEmpty() || key == null || !busy.add(id)) return done(null)
-
-        fun finish(problem: Problem?) {
+        if (subjects.waiting(id).isEmpty() || !busy.add(id)) return done(null)
+        // The notes may just have been corrected on the website.
+        website.inStep(id) {
             main.post {
-                busy.remove(id)
-                Log.i("Fastlearn", "notes: ${problem?.text ?: "updated"}")
-                AppState.subjectsChanged()
-                done(problem)
+                write(id, TRIES) { problem ->
+                    main.post {
+                        busy.remove(id)
+                        Log.i("Fastlearn", "notes: ${problem?.text ?: "updated"}")
+                        AppState.subjectsChanged()
+                        done(problem)
+                    }
+                }
             }
         }
+    }
+
+    private fun write(id: String, tries: Int, finish: (Problem?) -> Unit) {
+        val subject = subjects.get(id) ?: return finish(null)
+        val key = store.key.load() ?: return finish(Session.noKey(store))
+        val waiting = subjects.waiting(id)
         val written = StringBuilder()
         claude.ask(key, Claude.notesBody(subject, waiting), object : Claude.Listener {
             override fun onText(piece: String) {
@@ -33,8 +40,11 @@ class Notetaker(private val subjects: Subjects, private val store: Store, privat
 
             override fun onDone(note: String?) {
                 if (note != null || written.isBlank()) return finish(Problem(note ?: "Claude sent nothing."))
-                subjects.saveNotes(id, written.toString())
+                // Edited while Claude was writing: once more, from the edited notes.
+                if (tries > 1 && subjects.get(id)?.notes != subject.notes) return write(id, tries - 1, finish)
+                subjects.saveNotes(id, written.toString().take(LONGEST))
                 subjects.forget(id, waiting.size)
+                website.changed(id, now = true)
                 finish(null)
             }
 
@@ -43,6 +53,9 @@ class Notetaker(private val subjects: Subjects, private val store: Store, privat
     }
 
     private companion object {
+        const val TRIES = 3
+        const val LONGEST = 12_000
+
         /** Shared, as the service and the app's screen each have a note taker. */
         val busy: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     }

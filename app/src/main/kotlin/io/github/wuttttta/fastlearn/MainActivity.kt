@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var store: Store
     private val claude = Claude()
+    private lateinit var website: Website
+    private var visible by mutableStateOf(false)
     private var hasKey by mutableStateOf(false)
     private var keyTrouble by mutableStateOf<String?>(null)
     private var hasMic by mutableStateOf(false)
@@ -80,6 +82,7 @@ class MainActivity : ComponentActivity() {
         if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         store = Store(this)
+        website = Website.of(this)
         setContent {
             val accent = Color(Palette.ACCENT)
             val colors = if (isSystemInDarkTheme()) {
@@ -89,6 +92,17 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(colors) { Surface(Modifier.fillMaxSize()) { Screen() } }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        website.refresh()
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onResume() {
@@ -112,12 +126,17 @@ class MainActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             subject?.let { id ->
-                SubjectPage(store, claude, id) { subject = null }
+                SubjectPage(store, claude, website, id, visible) { subject = null }
                 return@Column
             }
             Text("Fastlearn", style = MaterialTheme.typography.headlineMedium)
             val setUp = AppState.serviceConnected && hasKey && hasMic
-            val subjects = @Composable { Section("What you're learning") { SubjectChooser(store) { subject = it } } }
+            val subjects = @Composable {
+                Section("What you're learning") { SubjectChooser(store, website) { subject = it } }
+                Section("Notes on a website") {
+                    WebsitePart(website) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://$it/"))) }
+                }
+            }
             // Once everything is set up, this is what the page is opened for.
             if (setUp) subjects()
             ServiceStep()

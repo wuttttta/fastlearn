@@ -112,14 +112,18 @@ class SubjectsTest {
 
     @Test
     fun `claude gets the material once and the notes separately`() {
-        val learning = Learning("1", "Biology", "Exam in May", "<material>Osmosis</material>", "Knows cells")
+        val learning = Learning("1", "Biology", "Exam in May", "<material>Osmosis</material>", "Knows cells", "My own page")
         val asked = JSONObject(Claude.spokenBody("English", JSONArray(), "what is this", byteArrayOf(1), learning))
         val system = asked.getJSONArray("system")
-        assertEquals(3, system.length())
+        assertEquals(4, system.length())
         assertFalse(system.getJSONObject(0).has("cache_control"))
         assertEquals("<material>Osmosis</material>", system.getJSONObject(1).getString("text"))
         assertEquals("1h", system.getJSONObject(1).getJSONObject("cache_control").getString("ttl"))
         assertTrue(system.getJSONObject(2).getString("text").let { "Exam in May" in it && "Knows cells" in it })
+
+        assertEquals("<my_notes>\nMy own page\n</my_notes>", system.getJSONObject(3).getString("text"))
+        assertFalse("changes at any time", system.getJSONObject(3).getJSONObject("cache_control").has("ttl"))
+        assertTrue("may write", "<note>" in system.getJSONObject(0).getString("text"))
 
         val ahead = JSONObject(Claude.readAheadBody("English", learning))
         assertEquals("has to be the same to be found again", system.toString(), ahead.getJSONArray("system").toString())
@@ -128,7 +132,9 @@ class SubjectsTest {
         assertFalse(ahead.has("stream"))
 
         val bare = Learning("1", "Biology", "", "", "")
-        assertEquals(2, JSONObject(Claude.body("English", byteArrayOf(1), null, bare)).getJSONArray("system").length())
+        val marked = JSONObject(Claude.body("English", byteArrayOf(1), null, bare)).getJSONArray("system")
+        assertEquals(3, marked.length())
+        assertFalse("nobody can ask for it there", "<note>" in marked.getJSONObject(0).getString("text"))
         val notes = Claude.notesBody(Subject("1", "Biology", "", emptyList(), "old"), listOf("why" to "because"))
         assertTrue("Learner: why" in notes && "Tutor: because" in notes && "old" in notes)
     }

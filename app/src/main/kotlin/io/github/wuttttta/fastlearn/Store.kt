@@ -39,10 +39,10 @@ object AppState {
     var endSession: (() -> Unit)? = null
 }
 
-/** The API key, encrypted with a key that never leaves the Android Keystore. */
-class KeyBox(private val prefs: SharedPreferences) {
+/** A secret, such as the API key, encrypted with a key that never leaves the Android Keystore. */
+class KeyBox(private val prefs: SharedPreferences, private val name: String = "api_key") {
 
-    fun has() = prefs.contains(PREF)
+    fun has() = prefs.contains(name)
 
     /** Why a key that is saved could not be opened by the last [load]; null when all is well. */
     var trouble: String? = null
@@ -53,13 +53,13 @@ class KeyBox(private val prefs: SharedPreferences) {
         // Always a new one, so entering the key again works even when the old one is broken.
         cipher.init(Cipher.ENCRYPT_MODE, newWrappingKey())
         val sealed = cipher.iv + cipher.doFinal(apiKey.toByteArray())
-        prefs.edit().putString(PREF, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
+        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
     }
 
     /** Null when there is none, or when the Keystore can't open it: then [trouble] says why. */
     fun load(): String? {
         trouble = null
-        val sealed = Base64.decode(prefs.getString(PREF, null) ?: return null, Base64.NO_WRAP)
+        val sealed = Base64.decode(prefs.getString(name, null) ?: return null, Base64.NO_WRAP)
         repeat(TRIES) { attempt ->
             if (attempt > 0) SystemClock.sleep(PAUSE_MS) // the Keystore can be briefly unavailable
             try {
@@ -84,13 +84,13 @@ class KeyBox(private val prefs: SharedPreferences) {
         return null
     }
 
-    fun clear() = prefs.edit().remove(PREF).apply()
+    fun clear() = prefs.edit().remove(name).apply()
 
     private fun wrappingKey(): SecretKey? =
-        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as SecretKey?
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(name, null) as SecretKey?
 
     private fun newWrappingKey(): SecretKey {
-        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
@@ -99,8 +99,6 @@ class KeyBox(private val prefs: SharedPreferences) {
     }
 
     private companion object {
-        const val PREF = "api_key"
-        const val ALIAS = "api_key"
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TRIES = 3
@@ -120,6 +118,14 @@ data class Timing(val at: Long, val network: String, val capture: Long, val prep
 class Store(context: Context) {
     val prefs: SharedPreferences = context.getSharedPreferences("fastlearn", Context.MODE_PRIVATE)
     val key = KeyBox(prefs)
+
+    /** The private link to the notes website, if one is connected. */
+    val site = KeyBox(prefs, "site_link")
+
+    /** The website that the subjects' links belong to, also after disconnecting. */
+    var siteHost: String?
+        get() = prefs.getString("site_host", null)
+        set(host) = prefs.edit().putString("site_host", host).apply()
     val subjects = Subjects(File(context.filesDir, "subjects"))
 
     /** The subject that questions are about; null for none. */

@@ -32,6 +32,8 @@ class Session(
         fun showProblem(problem: Problem, retry: (() -> Unit)?)
         fun showState(state: Bubble.State)
         fun networkName(): String
+        /** Claude wrote on the subject's notes page. */
+        fun notesWritten()
         /** The session can't go on, or nobody has asked anything for a long time (null). */
         fun endSession(why: Problem?)
     }
@@ -44,9 +46,15 @@ class Session(
 
     private class Answer(val question: String) {
         val filter = SkipFilter()
+        val writing = WriteFilter()
         val sentences = SentenceFeed()
+        /** Everything Claude sent, for the conversation: it has to see that it really wrote what it says it did. */
+        val raw = StringBuilder()
         val text = StringBuilder()
         var call: Call? = null
+        var wrote = false
+        /** Changes to the notes page that could not be made. */
+        var missed = 0
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -180,7 +188,9 @@ class Session(
         val language = language()
         val earlier = talk.messages()
         background.execute {
-            val body = Claude.spokenBody(language, earlier, question, picture, learning)
+            // As it is now: it may have been edited on the website a moment ago.
+            val current = learning?.let { store.subjects.learning(it.id) ?: it }
+            val body = Claude.spokenBody(language, earlier, question, picture, current)
             main.post { if (open && answer === now) send(now, key, body, picture, spokeUntil) }
         }
     }
@@ -195,8 +205,14 @@ class Session(
 
         now.call = claude.ask(key, body, object : Claude.Listener {
             override fun onText(piece: String) = post {
-                val visible = now.filter.add(piece)
-                if (visible.isEmpty()) return@post
+                now.raw.append(piece)
+                val passed = now.filter.add(piece)
+                show(if (learning == null) passed else now.writing.add(passed))
+                carryOut(now.writing.writes())
+            }
+
+            private fun show(visible: String) {
+                if (visible.isEmpty() || now.text.isEmpty() && visible.isBlank()) return
                 if (now.text.isEmpty()) {
                     val timing = Timing(
                         System.currentTimeMillis(), network, 0, sentAfter,
@@ -216,13 +232,15 @@ class Session(
             }
 
             override fun onDone(note: String?) = post {
+                if (learning != null && !now.filter.skipped) show(now.writing.end())
+                if (now.text.isEmpty() && now.wrote) show("It's in your notes.")
                 answer = null
                 when {
                     now.filter.skipped -> if (BuildConfig.DEBUG) Log.i(TAG, "not meant for Claude")
                     now.text.isEmpty() -> fail(Problem(note ?: "Claude sent an empty answer."), retry)
                     else -> {
                         keep(now)
-                        note?.let { panel.setNotice(it) }
+                        (note ?: MISSED.takeIf { now.missed > 0 })?.let { panel.setNotice(it) }
                         now.sentences.end().forEach(speaker::say)
                         speaker.end()
                         // An answer that is only a formula has nothing to read aloud.
@@ -238,6 +256,16 @@ class Session(
                 if (problem.needsKey) host.endSession(problem) else fail(problem, retry)
             }
         })
+    }
+
+    /** Does to the notes page what Claude was asked to do. */
+    private fun carryOut(writes: List<Write>) {
+        if (writes.isEmpty() || learning == null) return
+        val failed = store.subjects.write(learning.id, writes)
+        Log.i(TAG, "notes page: ${writes.size - failed} of ${writes.size} changes made")
+        answer?.wrote = true
+        answer?.let { it.missed += failed }
+        host.notesWritten()
     }
 
     /** Nobody may be looking at the panel, so a problem is said as well. */
@@ -271,9 +299,9 @@ class Session(
     }
 
     private fun keep(answer: Answer) {
-        val text = answer.text.toString()
-        talk.add(answer.question, text)
-        if (learning != null) store.subjects.remember(learning.id, answer.question, text)
+        if (answer.text.isEmpty()) return
+        talk.add(answer.question, answer.raw.toString())
+        if (learning != null) store.subjects.remember(learning.id, answer.question, answer.text.toString())
     }
 
     private fun language() = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH)
@@ -282,6 +310,7 @@ class Session(
         private const val TAG = "Fastlearn"
         private const val ANSWER_KEPT_MS = 20_000L
         private const val IDLE_MS = 30 * 60 * 1000L
+        private const val MISSED = "Claude tried to change something in your notes that isn't there in exactly those words, so your notes stayed as they were."
 
         fun noKey(store: Store) = Problem(
             store.key.trouble?.let {

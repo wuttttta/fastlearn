@@ -21,6 +21,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlin.concurrent.thread
 
@@ -57,7 +60,7 @@ object Import {
                 val text = read.text()
                 if (text.length <= (subjects.get(id)?.room ?: 0)) {
                     subjects.addMaterial(id, read.name, text)
-                    AppState.subjectsChanged()
+                    Website.of(app).changedHere(id)
                 } else {
                     draftFor = id
                     draft = read
@@ -73,7 +76,7 @@ object Import {
 
 /** Part of the app's first page: choose what the questions are about. */
 @Composable
-fun SubjectChooser(store: Store, open: (String) -> Unit) {
+fun SubjectChooser(store: Store, website: Website, open: (String) -> Unit) {
     AppState.subjectsVersion
     var chosen by remember { mutableStateOf(store.subject) }
     var naming by rememberSaveable { mutableStateOf(false) }
@@ -105,7 +108,7 @@ fun SubjectChooser(store: Store, open: (String) -> Unit) {
         NameDialog("New subject", "Subject name", "", { naming = false }) { name ->
             val id = store.subjects.create(name)
             choose(id)
-            AppState.subjectsChanged()
+            website.changedHere(id)
             open(id)
         }
     }
@@ -124,10 +127,15 @@ private fun NameDialog(title: String, label: String, start: String, close: () ->
 }
 
 @Composable
-private fun Field(value: String, change: (String) -> Unit, label: String, modifier: Modifier, oneLine: Boolean = false, numbers: Boolean = false) =
+private fun Field(value: String, change: (String) -> Unit, label: String, modifier: Modifier, oneLine: Boolean = false, numbers: Boolean = false, secret: Boolean = false) =
     OutlinedTextField(
         value, change, modifier.semantics { contentDescription = label }, label = { Text(label) }, singleLine = oneLine,
-        keyboardOptions = if (numbers) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = when {
+            numbers -> KeyboardOptions(keyboardType = KeyboardType.Number)
+            secret -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
+            else -> KeyboardOptions.Default
+        },
     )
 
 @Composable
@@ -136,10 +144,50 @@ private fun Part(title: String, content: @Composable () -> Unit) = Column(vertic
     content()
 }
 
-/** Everything about one subject. */
+/** Optional: the same subjects on a website, where they can be edited at the same time. */
 @Composable
-fun SubjectPage(store: Store, claude: Claude, id: String, back: () -> Unit) {
+fun WebsitePart(website: Website, visit: (String) -> Unit) {
+    var link by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    val host = website.host
+    if (host != null) {
+        Text("Connected to $host. What you change there counts from your next question on, and what you or Claude write here appears there.")
+        website.trouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton({ visit(host) }) { Text("Open the website") }
+            TextButton({ website.disconnect(); message = null }) { Text("Disconnect") }
+        }
+    } else {
+        Text(
+            "Optional: write and correct your notes on a website while Fastlearn uses them. Paste the private link for Fastlearn here. " +
+                "Your subjects, with their material and notes, are then kept on that website as well as on this phone.",
+        )
+        Field(link, { link = it; message = null }, "Private link", Modifier.fillMaxWidth(), oneLine = true, secret = true)
+        Button({
+            message = "Connecting…"
+            website.connect(link) {
+                message = it
+                if (it == null) link = ""
+            }
+        }, enabled = link.isNotBlank() && !website.connecting) { Text("Connect") }
+    }
+    message?.let { Text(it) }
+}
+
+/** Tells the screen and the website about a change made on this phone. */
+private fun Website.changedHere(id: String, now: Boolean = true) {
+    AppState.subjectsChanged()
+    changed(id, now)
+}
+
+/** Everything about one subject. While the page is [visible], it shows changes on the website as they are made. */
+@Composable
+fun SubjectPage(store: Store, claude: Claude, website: Website, id: String, visible: Boolean, back: () -> Unit) {
     AppState.subjectsVersion
+    DisposableEffect(id, visible, website.host) {
+        val following = if (visible) website.follow(id) else null
+        onDispose { following?.close() }
+    }
     val subject = store.subjects.get(id)
     if (subject == null) { // just deleted
         LaunchedEffect(id) { back() }
@@ -148,21 +196,69 @@ fun SubjectPage(store: Store, claude: Claude, id: String, back: () -> Unit) {
     BackHandler(onBack = back)
     TextButton(back) { Text("‹ Back") }
     Text(subject.name, style = MaterialTheme.typography.headlineMedium)
-    About(store.subjects, subject)
-    MaterialPart(store.subjects, subject)
-    NotesPart(store, claude, subject)
-    Manage(store, subject, back)
+    if (subject.apart && website.host != null) Apart(store.subjects, website, subject)
+    About(store.subjects, website, subject)
+    MyNotes(store.subjects, website, subject)
+    MaterialPart(store.subjects, website, subject)
+    NotesPart(store, claude, website, subject)
+    Manage(store, website, subject, back)
 }
 
 @Composable
-private fun About(subjects: Subjects, subject: Subject) = Part("What Claude should know") {
+private fun Apart(subjects: Subjects, website: Website, subject: Subject) {
+    Text("This subject was deleted on ${website.host}. It is only on this phone now.")
+    Button({
+        subjects.unlink(subject.id, apart = false)
+        website.changedHere(subject.id)
+    }) { Text("Put it on the website again") }
+}
+
+@Composable
+private fun About(subjects: Subjects, website: Website, subject: Subject) = Part("What Claude should know") {
     var about by rememberSaveable(subject.id) { mutableStateOf(subject.about) }
-    Field(about, { about = it; subjects.describe(subject.id, it) }, "About you", Modifier.fillMaxWidth())
+    var stored by rememberSaveable(subject.id) { mutableStateOf(subject.about) }
+    if (subject.about != stored) { // changed on the website
+        stored = subject.about
+        about = subject.about
+    }
+    Field(about, {
+        about = it
+        stored = it
+        subjects.describe(subject.id, it)
+        website.changedHere(subject.id, now = false)
+    }, "About you", Modifier.fillMaxWidth())
     Text("For example: your level, what you are working towards, when the exam is, how you like things explained.", style = MaterialTheme.typography.bodySmall)
 }
 
+/** The user's own page. Claude writes on it only when asked to. */
 @Composable
-private fun MaterialPart(subjects: Subjects, subject: Subject) = Part("Your material") {
+private fun MyNotes(subjects: Subjects, website: Website, subject: Subject) = Part("My notes") {
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The page as it was when the editing began. */
+    var seen by rememberSaveable { mutableStateOf("") }
+    val draft = editing
+    if (draft != null) {
+        Field(draft, { editing = it }, "My notes", Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({
+                subjects.saveMine(subject.id, seen, draft)
+                website.changedHere(subject.id)
+                editing = null
+            }) { Text("Save my notes") }
+            TextButton({ editing = null }) { Text("Cancel") }
+        }
+        return@Part
+    }
+    if (subject.mine.isBlank()) {
+        Text("Your own page. During a session, say \"write that down\" and Claude adds it here. You can also ask it to correct or remove something.")
+    } else {
+        SelectionContainer { Text(subject.mine) }
+    }
+    TextButton({ seen = subject.mine; editing = subject.mine }) { Text(if (subject.mine.isBlank()) "Start writing" else "Edit my notes") }
+}
+
+@Composable
+private fun MaterialPart(subjects: Subjects, website: Website, subject: Subject) = Part("Your material") {
     val context = LocalContext.current
     var pasting by rememberSaveable { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -171,7 +267,7 @@ private fun MaterialPart(subjects: Subjects, subject: Subject) = Part("Your mate
     subject.materials.forEach {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(it.name, Modifier.weight(1f))
-            TextButton({ subjects.removeMaterial(subject.id, it.id); AppState.subjectsChanged() }) { Text("Remove") }
+            TextButton({ subjects.removeMaterial(subject.id, it.id); website.changedHere(subject.id) }) { Text("Remove") }
         }
     }
     Text(
@@ -189,12 +285,12 @@ private fun MaterialPart(subjects: Subjects, subject: Subject) = Part("Your mate
     Import.busy?.let { Text(it) }
     Import.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-    if (pasting) PasteDialog(subjects, subject) { pasting = false }
-    Import.draft?.takeIf { Import.draftFor == subject.id }?.let { PagesDialog(subjects, subject, it) }
+    if (pasting) PasteDialog(subjects, website, subject) { pasting = false }
+    Import.draft?.takeIf { Import.draftFor == subject.id }?.let { PagesDialog(subjects, website, subject, it) }
 }
 
 @Composable
-private fun PasteDialog(subjects: Subjects, subject: Subject, close: () -> Unit) {
+private fun PasteDialog(subjects: Subjects, website: Website, subject: Subject, close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var text by rememberSaveable { mutableStateOf("") }
     val fits = text.length <= subject.room
@@ -211,7 +307,7 @@ private fun PasteDialog(subjects: Subjects, subject: Subject, close: () -> Unit)
         confirmButton = {
             TextButton({
                 subjects.addMaterial(subject.id, name.trim().ifEmpty { "Pasted text" }, text)
-                AppState.subjectsChanged()
+                website.changedHere(subject.id)
                 close()
             }, enabled = text.isNotBlank() && fits) { Text("Add") }
         },
@@ -221,7 +317,7 @@ private fun PasteDialog(subjects: Subjects, subject: Subject, close: () -> Unit)
 
 /** For a file that doesn't fit whole. */
 @Composable
-private fun PagesDialog(subjects: Subjects, subject: Subject, draft: Draft) {
+private fun PagesDialog(subjects: Subjects, website: Website, subject: Subject, draft: Draft) {
     val room = subject.room
     var from by remember(draft) { mutableStateOf("1") }
     var to by remember(draft) { mutableStateOf(draft.lastThatFits(1, room).toString()) }
@@ -251,7 +347,7 @@ private fun PagesDialog(subjects: Subjects, subject: Subject, draft: Draft) {
             TextButton({
                 if (first != null && last != null) {
                     subjects.addMaterial(subject.id, "${draft.name}, ${draft.unit}s $first–$last", draft.text(first, last))
-                    AppState.subjectsChanged()
+                    website.changedHere(subject.id)
                 }
                 Import.draft = null
             }, enabled = first != null && last != null && last <= limit) { Text("Add") }
@@ -261,7 +357,7 @@ private fun PagesDialog(subjects: Subjects, subject: Subject, draft: Draft) {
 }
 
 @Composable
-private fun NotesPart(store: Store, claude: Claude, subject: Subject) = Part("Learning notes") {
+private fun NotesPart(store: Store, claude: Claude, website: Website, subject: Subject) = Part("Learning notes") {
     val subjects = store.subjects
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -269,7 +365,7 @@ private fun NotesPart(store: Store, claude: Claude, subject: Subject) = Part("Le
     if (draft != null) {
         Field(draft, { editing = it }, "Notes", Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ subjects.saveNotes(subject.id, draft); AppState.subjectsChanged(); editing = null }) { Text("Save") }
+            Button({ subjects.saveNotes(subject.id, draft); website.changedHere(subject.id); editing = null }) { Text("Save") }
             TextButton({ editing = null }) { Text("Cancel") }
         }
         return@Part
@@ -282,7 +378,7 @@ private fun NotesPart(store: Store, claude: Claude, subject: Subject) = Part("Le
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton({ editing = subject.notes }) { Text(if (subject.notes.isBlank()) "Write them yourself" else "Edit") }
         if (subjects.hasEarlierNotes(subject.id)) {
-            TextButton({ subjects.undoNotes(subject.id); AppState.subjectsChanged() }) { Text("Undo last change") }
+            TextButton({ subjects.undoNotes(subject.id); website.changedHere(subject.id) }) { Text("Undo last change") }
         }
     }
     val waiting = subjects.waiting(subject.id).size
@@ -290,14 +386,14 @@ private fun NotesPart(store: Store, claude: Claude, subject: Subject) = Part("Le
         Text(if (waiting == 1) "One question is not in the notes yet." else "$waiting questions are not in the notes yet.")
         TextButton({
             message = "Writing…"
-            Notetaker(subjects, store, claude).update(subject.id) { message = it?.text }
+            Notetaker(subjects, store, claude, website).update(subject.id) { message = it?.text }
         }) { Text("Add them now") }
     }
     message?.let { Text(it) }
 }
 
 @Composable
-private fun Manage(store: Store, subject: Subject, back: () -> Unit) {
+private fun Manage(store: Store, website: Website, subject: Subject, back: () -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -307,14 +403,14 @@ private fun Manage(store: Store, subject: Subject, back: () -> Unit) {
     if (naming) {
         NameDialog("Rename", "Subject name", subject.name, { naming = false }) {
             store.subjects.rename(subject.id, it)
-            AppState.subjectsChanged()
+            website.changedHere(subject.id)
         }
     }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text("Delete “${subject.name}”?") },
-            text = { Text("Its material and learning notes are deleted from this phone for good.") },
+            text = { Text("Its material and notes are deleted for good, from this phone" + (website.host?.takeIf { !subject.apart }?.let { " and from $it" } ?: "") + ".") },
             confirmButton = {
                 TextButton({
                     if (store.subject == subject.id) store.subject = null
@@ -322,6 +418,7 @@ private fun Manage(store: Store, subject: Subject, back: () -> Unit) {
                     asking = false
                     back()
                     AppState.subjectsChanged()
+                    website.refresh()
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
