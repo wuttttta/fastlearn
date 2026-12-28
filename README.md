@@ -196,8 +196,8 @@ bundled copies of [markdown-it](https://github.com/markdown-it/markdown-it) and
 [KaTeX](https://katex.org) in a WebView that has no network access.
 
 - `test.yml` runs on every branch except `main`: unit tests, then `tools/e2e.py` drives the app on
-  Android 17 emulators against a fake Claude API, in two halves at the same time. Reports and screenshots
-  land on the `ci-results-touch` and `ci-results-voice` branches.
+  Android 17 emulators against a fake Claude API, in three parts at the same time. Reports and screenshots
+  land on the `ci-results-touch`, `ci-results-voice` and `ci-results-notes` branches.
   They also install the new build over the latest published release and check that the key survives.
   `tools/fake_site.py` stands in for the notes website, and `tools/site_check.py` checks that a real one keeps
   the same rules.

@@ -1,8 +1,9 @@
 name: Test
 
 # Unit tests, then the whole flow on an Android 17 emulator against a fake Claude API.
-# Two halves run at the same time, each on its own emulator. Their reports and screenshots go to the
-# ci-results-touch and ci-results-voice branches, readable without a login.
+# Three parts run at the same time, each on its own emulator. Their reports and screenshots go to the
+# ci-results-touch, -voice and -notes branches, readable without a login. Branches other than dev have
+# their own, such as ci-results-<branch>-touch.
 on:
   push:
     branches-ignore: [main, 'ci-results**']
@@ -22,8 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [touch, voice]
+        part: [touch, voice, notes]
     env:
+      REPORT: ci-results-${{ github.ref_name == 'dev' && matrix.part || format('{0}-{1}', github.ref_name, matrix.part) }}
       IMAGE: system-images;android-37.2;google_apis;x86_64
     steps:
       - uses: actions/checkout@v5
@@ -63,8 +65,9 @@ jobs:
           python3 tools/e2e.py results ${{ matrix.part }} 2>&1 | tee results/e2e.txt
 
       - name: Release build
-        # Signed with a throwaway key here; the real key is used only on main. One half checks the build on
-        # its own, the other installs it over the latest published release, signed again with the same key.
+        if: matrix.part != 'voice'
+        # Signed with a throwaway key here; the real key is used only on main. One part checks the build on
+        # its own, another installs it over the latest published release, signed again with the same key.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -88,8 +91,8 @@ jobs:
         if: always()
         run: |
           cd results
-          git init -q -b ci-results-${{ matrix.part }}
+          git init -q -b "$REPORT"
           git config user.name github-actions
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A && git commit -qm "Results for ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-results-${{ matrix.part }}
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$REPORT"

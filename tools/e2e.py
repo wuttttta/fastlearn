@@ -626,7 +626,8 @@ def main():
     first_bubble()
     failed = []
     for name, test in sorted((k, v) for k, v in globals().items() if re.match(r't\d+_', k)):
-        if name != 't01_setup' and bool(re.match(r't[23]\d_|t98_', name)) != (sys.argv[2:] == ['voice']): continue
+        part = 'notes' if re.match(r't29_|t31_', name) else 'voice' if re.match(r't[23]\d_|t98_', name) else 'touch'
+        if name != 't01_setup' and part != sys.argv[2]: continue
         try: test(); print(f'PASS {name}', flush=True)
         except Exception as e:
             failed.append(name); print(f'FAIL {name}: {e}', flush=True); traceback.print_exc()
