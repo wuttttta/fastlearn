@@ -31,7 +31,10 @@ object Hearing {
             for (i in frame.indices) frame[i] = if (loud) (if (i % 2 == 0) 2000 else -2000) else 0
             return ok
         }
-        override fun close() = real.close()
+        override fun close() {
+            real.close()
+            Log.i("FastlearnTest", "microphone closed")
+        }
     }
 }
 

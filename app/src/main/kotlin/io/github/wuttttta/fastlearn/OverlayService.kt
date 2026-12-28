@@ -42,6 +42,7 @@ class OverlayService : AccessibilityService(), Session.Host {
     private lateinit var windows: WindowManager
     private lateinit var overlayContext: Context
     private lateinit var bubble: Bubble
+    private lateinit var micSwitch: MicSwitch
     private lateinit var panel: Panel
 
     private var ready = false
@@ -97,6 +98,8 @@ class OverlayService : AccessibilityService(), Session.Host {
         store = Store(this)
         notetaker = Notetaker(store.subjects, store, claude)
         bubble = Bubble(overlayContext, windows, store, ::onBubbleTap, ::onBubbleHold)
+        micSwitch = MicSwitch(overlayContext, windows, ::onMicTap)
+        bubble.micSwitch = micSwitch
         panel = Panel(overlayContext, windows, store, ::closePanel, onMoved = { bubble.keepOut = it })
         ready = true
         locked = keyguardLocked()
@@ -138,6 +141,7 @@ class OverlayService : AccessibilityService(), Session.Host {
         AppState.serviceConnected = false
         AppState.endSession = null
         abandon()
+        micSwitch.hide()
         bubble.hide()
         panel.hide()
         panel.release()
@@ -178,6 +182,12 @@ class OverlayService : AccessibilityService(), Session.Host {
         } else {
             bubble.hide()
         }
+        if (bubble.onScreen && session?.started == true) {
+            micSwitch.show()
+            if (!capturing) micSwitch.setContentVisible(true)
+        } else {
+            micSwitch.hide()
+        }
     }
 
     // ---- the flow ----
@@ -204,7 +214,22 @@ class OverlayService : AccessibilityService(), Session.Host {
         val learning = store.subject?.let(store.subjects::learning)
         val started = Session(this, store, claude, panel, background, this, learning)
         session = started
-        ListenService.start(this, learning?.name) { if (session === started) started.listen() }
+        ListenService.start(this, learning?.name) {
+            if (session === started) {
+                started.listen()
+                micSwitch.on = true
+                updateBubble()
+            }
+        }
+    }
+
+    private fun onMicTap() {
+        val current = session ?: return
+        current.micOn = !current.micOn
+        // Without a microphone to turn on again, the session has ended itself.
+        if (session !== current) return
+        micSwitch.on = current.micOn
+        ListenService.showMic(this, current.micOn)
     }
 
     private fun endSession() {
@@ -291,7 +316,7 @@ class OverlayService : AccessibilityService(), Session.Host {
 
     /** Waits until the display really shows a frame without the bubble and the panel. */
     private fun blankOwnWindows(then: () -> Unit) {
-        val shown = listOf(bubble, panel).filter { it.onScreen }
+        val shown = listOf(bubble, micSwitch, panel).filter { it.onScreen }
         var left = shown.size
         var finished = false
         fun finish() {

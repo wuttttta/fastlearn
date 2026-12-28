@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun MicStep() = Section("3. Let it hear your questions") {
         if (hasMic) {
-            Text("Fastlearn may use the microphone. It listens only while the bubble is green, yellow or blue.")
+            Text("Fastlearn may use the microphone. It listens only during a session, and not while the button next to the bubble is red.")
             return@Section
         }
         Text("Your voice is turned into text on this phone and is not sent anywhere. Only the text of a question and a picture of the screen go to Claude.")
@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
         }
         Text(
             "Tap the bubble once and just read. Whenever something is unclear, ask out loud: Claude sees your screen and " +
-                "answers aloud. Say \"stop\" to interrupt. Tap the bubble again when you have finished.",
+                "answers aloud. Say \"stop\" to interrupt. The small button next to the bubble turns the microphone off for a while. Tap the bubble again when you have finished.",
         )
         Text("Can't talk right now? Hold the bubble, then drag a box around the part you mean.")
         TextButton({

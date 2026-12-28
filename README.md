@@ -76,7 +76,11 @@ Tap **Add the Quick Settings tile** in Fastlearn. The tile shows and hides the b
 
 Say **"stop"** to end an answer, or just ask the next question over it. If you talk to someone else,
 Claude should notice that it isn't meant and stay silent, but that speech is still sent (see
-[Privacy](#privacy)), so tap the bubble before a longer conversation.
+[Privacy](#privacy)), so turn the microphone off before a longer conversation.
+
+**Microphone off for a while:** during a session there is a small microphone button next to the bubble. Tap
+it: it turns red, the bubble turns grey, and nothing is heard until you tap it again. The session goes on,
+so Claude still knows what you talked about, and an answer it has begun is read to the end.
 
 | Bubble | Meaning |
 |---|---|
@@ -84,8 +88,9 @@ Claude should notice that it isn't meant and stay silent, but that speech is sti
 | Green | Listening; brighter while it hears you |
 | Yellow | Claude is thinking |
 | Blue | Claude is answering |
+| Grey | The microphone is off, but the session goes on |
 
-The screen stays on while it is listening. Listening ends when you lock the phone, and after 30 minutes
+The screen stays on during a session. A session ends when you lock the phone, and after 30 minutes
 without a question.
 
 ### Subjects: your own material, and a memory
@@ -137,7 +142,7 @@ both as the same black picture.
 
 ## Privacy
 
-- **The microphone is used only while the bubble is not orange.** Your voice is turned into text by the
+- **The microphone is used only during a session**, and not while the button next to the bubble is red. Your voice is turned into text by the
   phone's own offline speech recognition. The sound is not saved and not sent to Claude.
 - While it is listening, it takes a screenshot **only when it hears words**. The text of what was said and
   that picture are sent to Claude. This includes things said to someone else: Claude is told to ignore

@@ -54,6 +54,8 @@ class Session(
     private val speaker = Speaker(context, ::onReadAloud)
     private val talk = Conversation()
     private var open = true
+    var started = false
+        private set
     private var hearing = false
 
     /** The picture taken when the current words began. */
@@ -68,6 +70,18 @@ class Session(
     }
     private val idle = Runnable { host.endSession(null) }
 
+    /** With the microphone off nothing is heard, but the session and an answer under way go on. */
+    var micOn = true
+        set(on) {
+            if (!open || on == field) return
+            field = on
+            look = null
+            hearing = false
+            if (on) ears.start() else ears.stop()
+            stayAwake()
+            showState()
+        }
+
     fun listen() {
         if (!open) return
         claude.warmUp()
@@ -76,6 +90,7 @@ class Session(
             background.execute { if (key != null) claude.readAhead(key, Claude.readAheadBody(language(), learning)) }
         }
         ears.start()
+        started = true
         stayAwake()
         showState()
     }
@@ -105,6 +120,7 @@ class Session(
             hearing -> Bubble.State.HEARING
             speaker.isSpeaking -> Bubble.State.SPEAKING
             answer != null -> Bubble.State.THINKING
+            !micOn -> Bubble.State.MUTED
             else -> Bubble.State.LISTENING
         },
     )

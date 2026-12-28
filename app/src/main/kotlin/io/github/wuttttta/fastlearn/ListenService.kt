@@ -23,15 +23,7 @@ class ListenService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Listening", NotificationManager.IMPORTANCE_LOW),
         )
-        val stop = PendingIntent.getService(this, 0, Intent(this, ListenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_mark)
-            .setContentTitle(listOfNotNull("Fastlearn is listening", subject).joinToString(" · "))
-            .setContentText("Just ask about what's on your screen.")
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_mark), "Stop", stop).build())
-            .setOngoing(true)
-            .build()
-        startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        startForeground(ID, notification(this, micOn = true), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         val then = whenUp
         whenUp = null
         if (then == null) stopSelf() else then() // null: the session ended before this came up
@@ -43,6 +35,7 @@ class ListenService : Service() {
     companion object {
         private const val CHANNEL = "listening"
         private const val STOP = "stop"
+        private const val ID = 1
 
         private var whenUp: (() -> Unit)? = null
         private var subject: String? = null
@@ -52,6 +45,24 @@ class ListenService : Service() {
             subject = about
             whenUp = then
             context.startForegroundService(Intent(context, ListenService::class.java))
+        }
+
+        /** Has the notification say whether the microphone is on. */
+        fun showMic(context: Context, on: Boolean) =
+            context.getSystemService(NotificationManager::class.java).notify(ID, notification(context, on))
+
+        private fun notification(context: Context, micOn: Boolean): Notification {
+            val stop = PendingIntent.getService(
+                context, 0, Intent(context, ListenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
+            )
+            val title = if (micOn) "Fastlearn is listening" else "Fastlearn's microphone is off"
+            return Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_mark)
+                .setContentTitle(listOfNotNull(title, subject).joinToString(" · "))
+                .setContentText(if (micOn) "Just ask about what's on your screen." else "Tap the red button next to the bubble to turn it on again.")
+                .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_mark), "Stop", stop).build())
+                .setOngoing(true)
+                .build()
         }
 
         fun stop(context: Context) {

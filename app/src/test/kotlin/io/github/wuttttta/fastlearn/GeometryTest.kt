@@ -65,6 +65,15 @@ class GeometryTest {
     }
 
     @Test
+    fun `the microphone switch stays next to the bubble`() {
+        assertEquals("below", 905, beside(800, 100, 80, 5, null, 0, 2000))
+        assertEquals("above at the bottom edge", 1815, beside(1900, 100, 80, 5, null, 0, 2000))
+        assertEquals("above a panel", 815, beside(900, 100, 80, 5, 1000..2000, 0, 2000))
+        assertEquals("below a panel", 1106, beside(1001, 100, 80, 5, 0..1000, 0, 2000))
+        assertEquals("room nowhere", null, beside(0, 100, 80, 5, 100..2000, 0, 2000))
+    }
+
+    @Test
     fun `only pure black counts as blocked`() {
         val black = 0xFF000000.toInt()
         assertTrue(isAllBlack(sequenceOf(IntArray(1000) { black }, IntArray(1000) { black })))

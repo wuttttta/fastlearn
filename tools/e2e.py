@@ -386,6 +386,37 @@ def t29_subject_with_material_and_memory():
     listening(); n = len(received); say('just a question'); heard_by_claude('just a question', n); assert isinstance(received[-1]['system'], str)
     bubble_is('listening'); stop_listening(); time.sleep(3); assert len(note_requests) == takes
 
+def t30_microphone_switch():
+    sh(f'pm grant {PKG} android.permission.POST_NOTIFICATIONS', check=False)
+    def apart(a, b): return a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+    assert 'Fastlearn microphone' not in windows(), 'the switch is there without a session'
+    listening(); mic_is(True); shot('mic-1-on'); n = len(received)
+    say('what is this'); heard_by_claude('what is this', n); answer = window('answer')
+    # Off in the middle of an answer: Claude finishes it.
+    tap_mic(); mic_is(False); until('microphone closed', lambda: 'microphone closed' in logs('FastlearnTest'))
+    now = windows(); shot('mic-2-off-during-answer')
+    assert apart(now['Fastlearn microphone'], now['Fastlearn answer']) and apart(now['Fastlearn microphone'], now['Fastlearn bubble']), now
+    until('read to the end', lambda: 'speak: That is all there is to it.' in logs('Fastlearn')); bubble_is('muted')
+    assert 'microphone is off' in sh('dumpsys notification --noredact'), 'the notification still says it is listening'
+    say('this is private'); time.sleep(6); assert len(received) == n + 1 and 'private' not in logs('Fastlearn'), 'heard with the microphone off'
+    gone('answer') if 'Fastlearn answer' not in windows() else until('answer closes', lambda: 'Fastlearn answer' not in windows(), 40)
+    # The switch goes along with the bubble.
+    l, t, r, b = window('bubble'); w, h = screen(); sh(f'input swipe {(l + r) // 2} {(t + b) // 2} 60 {int(h * .9)} 600'); time.sleep(1)
+    bl, bt, br, bb = window('bubble'); ml, mt, mr, mb = window('microphone'); shot('mic-3-moved')
+    assert bl < w / 2 and abs((bl + br) - (ml + mr)) <= 4 and min(abs(mt - bb), abs(bt - mb)) < (bb - bt) / 2 and mb <= h, (bl, bt, br, bb, ml, mt, mr, mb)
+    sh(f'input swipe {(bl + br) // 2} {(bt + bb) // 2} {(l + r) // 2} {(t + b) // 2} 600'); time.sleep(1)
+    # On again: the same conversation goes on.
+    adb('logcat', '-c'); tap_mic(); mic_is(True); bubble_is('listening'); until('open microphone', lambda: 'microphone works' in logs('FastlearnTest'), 30)
+    say('and why is that'); heard_by_claude('and why is that', n + 1)
+    assert [m['role'] for m in received[-1]['messages']] == ['user', 'assistant', 'user'], 'the conversation was lost'
+    bubble_is('listening'); until('answer closes', lambda: 'Fastlearn answer' not in windows(), 40)
+    for _ in range(4): tap_mic()
+    time.sleep(1); mic_is(True); bubble_is('listening')
+    # Holding the bubble ends the session; the switch must not be in the picture.
+    w, h = screen(); ask('mic-4-hold', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h)); gone('microphone'); back(); gone('answer')
+    listening(); tap_mic(); mic_is(False); stop_listening(); gone('microphone')
+    listening(); mic_is(True); stop_listening()
+
 def t98_unreadable_key():
     """A key the Keystore can't open is reported as that, and is neither deleted nor replaced."""
     path = 'shared_prefs/fastlearn.xml'; service(False)
@@ -407,7 +438,7 @@ def t99_missing_key():
 
 # ---- hands-free ----
 
-BUBBLE = {'off': (194, 97, 63), 'listening': (47, 125, 107), 'thinking': (185, 138, 30), 'speaking': (62, 111, 176)}
+BUBBLE = {'off': (194, 97, 63), 'listening': (47, 125, 107), 'thinking': (185, 138, 30), 'speaking': (62, 111, 176), 'muted': (111, 107, 103)}
 
 def bubble_is(state):
     def look():
@@ -415,6 +446,15 @@ def bubble_is(state):
         got = adb_shot().convert('RGB').getpixel(((l + r) // 2, t + (b - t) // 8))
         return all(abs(g - w) < 30 for g, w in zip(got, BUBBLE[state]))
     until(f'bubble {state}', look, 30)
+
+def mic_is(on):
+    def look():
+        l, t, r, b = window('microphone'); got = adb_shot().convert('RGB').getpixel(((l + r) // 2, t + (b - t) * 17 // 100))
+        return all(abs(g - w) < 30 for g, w in zip(got, (250, 248, 244) if on else (179, 38, 30)))
+    until(f'microphone switch {"on" if on else "off"}', look, 30)
+
+def tap_mic():
+    l, t, r, b = window('microphone'); tap((l + r) / 2, (t + b) / 2)
 
 def say(words): sh(f"am broadcast -n {PKG}/.TestSpeech --es say '{words}'")
 
@@ -540,7 +580,7 @@ def main():
     first_bubble()
     failed = []
     for name, test in sorted((k, v) for k, v in globals().items() if re.match(r't\d+_', k)):
-        if name != 't01_setup' and bool(re.match(r't2\d_|t98_', name)) != (sys.argv[2:] == ['voice']): continue
+        if name != 't01_setup' and bool(re.match(r't[23]\d_|t98_', name)) != (sys.argv[2:] == ['voice']): continue
         try: test(); print(f'PASS {name}', flush=True)
         except Exception as e:
             failed.append(name); print(f'FAIL {name}: {e}', flush=True); traceback.print_exc()

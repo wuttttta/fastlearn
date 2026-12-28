@@ -105,3 +105,9 @@ fun clearOf(taken: IntRange?, y: Int, size: Int, top: Int, bottom: Int): Int {
     val moved = if (above > below) taken.first - size else taken.last + 1
     return moved.coerceIn(top, bottom - size)
 }
+
+/** The row for something of [size] next to the bubble at [y]: below it, else above it; null when [taken] or the screen's edge is in the way of both. */
+fun beside(y: Int, bubble: Int, size: Int, gap: Int, taken: IntRange?, top: Int, bottom: Int): Int? {
+    fun free(at: Int) = at >= top && at + size <= bottom && (taken == null || at + size <= taken.first || at > taken.last)
+    return (y + bubble + gap).takeIf(::free) ?: (y - gap - size).takeIf(::free)
+}

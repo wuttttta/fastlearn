@@ -40,6 +40,9 @@ class Bubble(
             settle()
         }
 
+    /** Goes wherever the bubble goes. */
+    var micSwitch: MicSwitch? = null
+
     /** What a hands-free session is doing, shown by the bubble's colour. */
     enum class State(val color: Int, val says: String) {
         OFF(Palette.ACCENT, "Fastlearn: start listening"),
@@ -47,6 +50,7 @@ class Bubble(
         HEARING(0xFF1FA98A.toInt(), "Fastlearn hears you"),
         THINKING(0xFFB98A1E.toInt(), "Fastlearn is thinking"),
         SPEAKING(0xFF3E6FB0.toInt(), "Fastlearn is answering"),
+        MUTED(0xFF6F6B67.toInt(), "Fastlearn's microphone is off"),
     }
 
     var state = State.OFF
@@ -105,7 +109,12 @@ class Bubble(
         val area = safeArea()
         params.x = if (store.bubbleOnRight) area.right - size else area.left
         params.y = clearOf(keepOut, area.top + ((area.height() - size) * store.bubbleHeight).toInt(), size, area.top, area.bottom)
+        place(area)
+    }
+
+    private fun place(area: Rect) {
         if (onScreen) windows.updateViewLayout(this, params)
+        micSwitch?.follow(params.x, params.y, size, area, keepOut)
     }
 
     private fun safeArea(): Rect {
@@ -151,7 +160,7 @@ class Bubble(
                     val area = safeArea()
                     params.x = (startX + dx.toInt()).coerceIn(area.left, area.right - size)
                     params.y = (startY + dy.toInt()).coerceIn(area.top, area.bottom - size)
-                    windows.updateViewLayout(this, params)
+                    place(area)
                 }
             }
             MotionEvent.ACTION_UP -> {
