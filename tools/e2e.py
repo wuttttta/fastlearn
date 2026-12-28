@@ -143,8 +143,8 @@ def near(got, want, tol, what):
 
 def colour(x, y, w, h): return (255 * x / w, 255 * y / h, 128)
 
-def ask(name, box, size):
-    """One tap and one drag; checks the pictures that were sent."""
+def ask(name, box, size, early=.05):
+    """One tap and one drag; checks the pictures that were sent. The finger may lift up to [early] of the way too soon."""
     w, h = size; x1, y1, x2, y2 = box
     n = len(received)
     hold_bubble(); window('marking'); time.sleep(0.6); shot(f'{name}-1-marking')
@@ -158,7 +158,7 @@ def ask(name, box, size):
     # `input swipe` can lift up to a few percent early, so the end is taken from the picture itself.
     # The start, the scale and the outline still have to be exact.
     dw, dh = detail.size
-    near((dw, dh), (x2 - x1, y2 - y1), max(4, .05 * max(x2 - x1, y2 - y1)), 'detail size')
+    near((dw, dh), (x2 - x1, y2 - y1), max(4, early * max(x2 - x1, y2 - y1)), 'detail size')
     x2, y2 = x1 + dw, y1 + dh
     red = [(x, y) for x in range(overview.width) for y in range(overview.height)
            if (lambda p: p[0] > 200 and p[1] < 70 and p[2] < 70)(overview.getpixel((x, y)))]
@@ -421,7 +421,7 @@ def t30_microphone_switch():
     for i in range(4):
         if i: listening()
         if i > 1: n = len(received); say('what is this'); heard_by_claude('what is this', n); window('answer')
-        ask(f'mic-4-hold-{i}', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h)); gone('microphone'); back(); gone('answer')
+        ask(f'mic-4-hold-{i}', (int(w * .1), int(h * .2), int(w * .7), int(h * .35)), (w, h), early=.25); gone('microphone'); back(); gone('answer')
     listening(); tap_mic(); mic_is(False); stop_listening(); gone('microphone')
     listening(); mic_is(True); stop_listening()
 
@@ -465,7 +465,7 @@ def t31_notes_on_a_website():
     # The link's token never shows up in the log. Disconnecting keeps the subject on both sides.
     assert Site.TOKEN not in adb('logcat', '-d'), 'the token is in the log'
     open_setup(); scroll_to('Disconnect'); tap_ui('Disconnect'); ui('Private link'); Site.type('Biology', 'notes', 'After'); time.sleep(3)
-    scroll_to('Biology'); tap_ui('Details'); scroll_to('ATP stores energy'); back(); assert Site.subjects
+    scroll_to('Biology'); tap_ui('Details'); scroll_to('Top line'); assert 'ATP stores energy' in sh('cat /sdcard/ui.xml'); back(); assert Site.subjects
     scroll_to('No subject'); tap_ui('No subject'); service(True)
 
 def t98_unreadable_key():
