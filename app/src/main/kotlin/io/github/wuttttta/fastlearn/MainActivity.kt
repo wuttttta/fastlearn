@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private val claude = Claude()
     private lateinit var website: Website
-    private var visible by mutableStateOf(false)
+    private var inFront by mutableStateOf(false)
     private var hasKey by mutableStateOf(false)
     private var keyTrouble by mutableStateOf<String?>(null)
     private var hasMic by mutableStateOf(false)
@@ -96,12 +96,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        visible = true
+        inFront = true
         website.refresh()
     }
 
     override fun onStop() {
-        visible = false
+        inFront = false
         super.onStop()
     }
 
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             subject?.let { id ->
-                SubjectPage(store, claude, website, id, visible) { subject = null }
+                SubjectPage(store, claude, website, id, inFront) { subject = null }
                 return@Column
             }
             Text("Fastlearn", style = MaterialTheme.typography.headlineMedium)
