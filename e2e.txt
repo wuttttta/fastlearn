@@ -1,0 +1,22 @@
+   first bubble after 6 s
+log lines with the typed text:
+  12-28 09:54:17.082   537   537 I adbd    : adbd service requested 'shell,v2,raw:input text sk-ant-wrong'
+  12-28 09:54:37.212   537   537 I adbd    : adbd service requested 'shell,v2,raw:input text sk-ant-good'
+PASS t01_setup
+PASS t02_portrait_top_mark
+PASS t035_no_microphone_permission
+PASS t03_portrait_bottom_mark_and_reuse
+PASS t04_back_cancels_marking
+PASS t05_whole_screen
+PASS t06_touch_goes_to_the_app
+PASS t07_landscape
+PASS t08_protected
+PASS t09_rate_limit
+PASS t10_offline
+PASS t11_quick_repeat
+PASS t12_drag_is_remembered_and_survives_a_kill
+PASS t13_lock_screen
+PASS t99_missing_key
+RESULT all passed
+PASS release: real API refused the made-up key
+PASS release: bubble and panel
